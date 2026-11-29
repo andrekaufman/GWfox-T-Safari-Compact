@@ -19,7 +19,6 @@
   --border-color-interactive: light-dark(rgba(0, 0, 0, .2), rgba(225, 225, 225, .2)) !important;
   --newtab-background-color-secondary: transparent !important;
   --background-color-overlay: transparent !important;
-  --background-color-box: transparent !important;
   --focus-outline-color: light-dark(color-mix(in srgb, AccentColor 55%, transparent), color-mix(in srgb, AccentColor 45%, #555)) !important;
   --in-content-focus-outline-color: var(--focus-outline-color) !important;
   --color-accent-primary: AccentColor !important;
@@ -40,8 +39,10 @@
   --brand-color-accent-hover: var(--color-accent-primary-hover) !important;
   --brand-color-accent-active: var(--color-accent-primary-active) !important;
   --newtab-primary-action-background: var(--color-accent-primary) !important;
+  --button-background-color-primary-disabled: var(--focus-outline-color) !important;
   --button-text-color-primary: #fff !important;
   --border-color: rgba(105, 105, 105, .2) !important;
+  --separator-color: rgba(105, 105, 105, .2) !important;
   --button-background-color-hover: var(--bg1) !important;
   --button-background-color-active: var(--bg2) !important;
   --button-border-color: transparent !important;
@@ -49,11 +50,20 @@
   --border-radius-medium: 12px !important;
   --text-color: light-dark(#000, #fff) !important;
   --color-gray-05: #fff !important;
+  --toolbarbutton-icon-fill: light-dark(#000, #fff) !important;
 @media not -moz-pref("gwt.atbc") {
   --in-content-page-background: light-dark(#fff, #1e1f1f) !important;
   --newtab-background-color: light-dark(#fff, #1e1f1f) !important;
   --background-color-canvas: light-dark(#fff, #1e1f1f) !important;
 }
+}
+
+dialog {
+  --button-background-color: light-dark(rgba(70, 70, 70, .12), rgba(170, 170, 170, .25)) !important;
+  --button-background-color-hover: light-dark(rgba(70, 70, 70, .1), rgba(170, 170, 170, .3)) !important;
+  --button-background-color-active: light-dark(rgba(70, 70, 70, .15), rgba(170, 170, 170, .2)) !important;
+  --background-color-box: transparent !important;
+  --text-secondary-color: light-dark(#000, #fff) !important;
 }
 
 :root[dialogroot] {
@@ -69,11 +79,15 @@ button {
   --panel-item-button-border-radius: 8px !important;
 }
 
+moz-message-bar {
+  display: none !important;
+}
+
 .select-wrapper, .button-background, sidebar-tab-row {
   border-radius: 50px !important;
 }
 
-.button-background:not([type="primary"], [type="icon ghost"], [type="destructive"], [type="ghost"]) {
+.button-background:not([type="primary"], [type="icon ghost"], [type="destructive"], [type="ghost"], [type="muted"]) {
   background-color: var(--bg1) !important;
 button:hover > & {
   background-color: var(--bg2) !important;
@@ -95,6 +109,11 @@ menupopup {
   --panel-border-color: transparent !important;
 }
 
+#textbox-contextmenu {
+  --panel-background-color: light-dark(#fff, #282828) !important;
+  border-radius: 8px !important;
+}
+
 .toggle-button {
   --toggle-background-color-pressed: var(--color-accent-primary) !important;
   --toggle-background-color-pressed-hover: var(--color-accent-primary-hover) !important;
@@ -102,13 +121,14 @@ menupopup {
   --toggle-dot-background-color-on-pressed: #fff !important;
 }
 
-#screenshots-cancel-button, #download, #cancel, #copy {
-  outline-color: light-dark(color-mix(in srgb, AccentColor 55%, transparent), color-mix(in srgb, AccentColor 45%, #555)) !important;
+#screenshots-cancel-button, #face-container {
+  outline: none !important;
 }
 
-#cancel, #copy, #download {
+.screenshots-button:not(#screenshots-cancel-button) {
   border: none !important;
   color: #fff !important;
+  outline-color: light-dark(color-mix(in srgb, AccentColor 55%, transparent), color-mix(in srgb, AccentColor 45%, #555)) !important;
   background-color: light-dark(AccentColor, color-mix(in srgb, AccentColor 90%, #000)) !important;
 &:hover { background-color: light-dark(color-mix(in srgb, AccentColor 90%, #fff), color-mix(in srgb, AccentColor 90%, #fff)) !important; }
 &:active { background-color: light-dark(color-mix(in srgb, AccentColor 90%, #000), color-mix(in srgb, AccentColor 90%, #000)) !important; }
@@ -145,6 +165,17 @@ panel-item {
 }
 100% {
   transform: scale(1);
+}
+}
+
+@keyframes panel-in {
+0% {
+  transform: translateY(-30px);
+  opacity: 0;
+}
+100% {
+  transform: translateY(0);
+  opacity: 1;
 }
 }
 
@@ -193,7 +224,21 @@ panel-list {
 }
 }
 
-@-moz-document regexp(".*\\.pdf") {
+@-moz-document regexp(".*\\.pdf.*") {
+#viewerContainer {
+  inset: 0 !important;
+.pdfViewer {
+  margin-top: 32px !important;
+}
+}
+.newBadge {
+  display: none;
+}
+.popupMenu {
+  background: var(--bg4) !important;
+  backdrop-filter: var(--bf2) !important;
+  border-radius: 12px !important;
+}
 .editToolbar {
   --editor-toolbar-fg-color: light-dark(#000, #fff) !important;
 }
@@ -207,6 +252,14 @@ panel-list {
 }
 #viewsManager {
   --header-bg: transparent !important;
+  position: fixed !important;
+  inset-block: 46px 9px !important;
+  inset-inline: 6px auto !important;
+  height: auto !important;
+  background-color: var(--bg4) !important;
+  backdrop-filter: var(--bf2) !important;
+  animation: panel-in .35s !important;
+  transition: none !important;
 }
 #viewsManager, .doorHangerRight, #editorCommentsSidebar, dialog {
   border-radius: 12px !important;
@@ -229,10 +282,10 @@ panel-list {
   background-color: transparent !important;
 &:not([disabled]) {
 &:hover {
-  background-color: light-dark(rgba(70, 70, 70, .1), rgba(170, 170, 170, .2)) !important;
+  background-color: light-dark(rgba(70, 70, 70, .1), rgba(255, 255, 255, .2)) !important;
 }
 &[open], &:hover:active {
-  background-color: light-dark(rgba(70, 70, 70, .15), rgba(170, 170, 170, .3)) !important;
+  background-color: light-dark(rgba(70, 70, 70, .15), rgba(255, 255, 255, .3)) !important;
 }
 }
 &.labeled {
@@ -243,21 +296,21 @@ panel-list {
   border: none !important;
   background-color: transparent !important;
 &:hover {
-  background-color: light-dark(rgba(70, 70, 70, .05), rgba(170, 170, 170, .1)) !important;
+  background-color: light-dark(rgba(70, 70, 70, .05), rgba(255, 255, 255, .1)) !important;
 }
 > select {
-  background-color: light-dark(rgba(70, 70, 70, .15), rgba(170, 170, 170, .3)) !important;
+  background-color: light-dark(rgba(70, 70, 70, .15), rgba(255, 255, 255, .3)) !important;
 }
 }
 .toolbarField {
   border: none !important;
-  background-color: light-dark(rgba(70, 70, 70, .1), rgba(170, 170, 170, .2)) !important;
+  background-color: light-dark(rgba(70, 70, 70, .1), rgba(255, 255, 255, .2)) !important;
 }
 #editorCommentsSidebar {
 & #editorCommentsSidebarListContainer {
 & #editorCommentsSidebarList {
 & .sidebarComment {
-  background-color: light-dark(rgba(70, 70, 70, .05), rgba(170, 170, 170, .2)) !important;
+  background-color: light-dark(rgba(70, 70, 70, .05), rgba(255, 255, 255, .2)) !important;
   border-color: transparent !important;
 }
 }
@@ -265,10 +318,10 @@ panel-list {
 & #editorCommentsSidebarHeader {
 & #editorCommentsSidebarCloseButton {
 &:hover {
-  background-color: light-dark(rgba(70, 70, 70, .1), rgba(170, 170, 170, .2)) !important;
+  background-color: light-dark(rgba(70, 70, 70, .1), rgba(255, 255, 255, .2)) !important;
 }
 &:active {
-  background-color: light-dark(rgba(70, 70, 70, .15), rgba(170, 170, 170, .3)) !important;
+  background-color: light-dark(rgba(70, 70, 70, .15), rgba(255, 255, 255, .3)) !important;
 }
 }
 }
@@ -276,7 +329,7 @@ panel-list {
 .dialog {
 & .mainContainer {
 & textarea, & #addSignatureDescInput, & #addSignatureTypeContainer, & #addSignatureDrawContainer, & #addSignatureImageContainer {
-  background-color: light-dark(rgba(70, 70, 70, .1), rgba(170, 170, 170, .2)) !important;
+  background-color: light-dark(rgba(70, 70, 70, .1), rgba(255, 255, 255, .2)) !important;
   border-color: transparent !important;      
 }
 }
@@ -286,9 +339,9 @@ panel-list {
 & [role="tablist"] {
 & > [role="tab"] {
   border: none !important;
-  background-color: light-dark(rgba(70, 70, 70, .1), rgba(170, 170, 170, .2)) !important;
+  background-color: light-dark(rgba(70, 70, 70, .1), rgba(255, 255, 255, .2)) !important;
 &:hover {
-  background-color: light-dark(rgba(70, 70, 70, .2), rgba(170, 170, 170, .3)) !important;
+  background-color: light-dark(rgba(70, 70, 70, .2), rgba(255, 255, 255, .3)) !important;
 }
 }
 }
@@ -300,11 +353,11 @@ panel-list {
 & > :not(.divider) {
 &:hover {
   border-radius: 50px !important;
-  background-color: light-dark(rgba(70, 70, 70, .1), rgba(170, 170, 170, .2)) !important;
+  background-color: light-dark(rgba(70, 70, 70, .1), rgba(255, 255, 255, .2)) !important;
   outline: none !important;
 }
 &:active {
-  background-color: light-dark(rgba(70, 70, 70, .15), rgba(170, 170, 170, .3)) !important;
+  background-color: light-dark(rgba(70, 70, 70, .15), rgba(255, 255, 255, .3)) !important;
 }
 }
 }
@@ -334,29 +387,92 @@ panel-list {
 .pdfViewer, #outerContainer {
   background-color: light-dark(#ccc, #1e1f1f) !important;
 }
-#viewsManager, #toolbarContainer {
-  background-color: light-dark(#fff, #282828) !important;
-  border: none !important;
-}
-#editorCommentsSidebar, #secondaryToolbar, .doorHangerRight, dialog, .commentPopup {
+#editorUndoBar, #editorCommentsSidebar, #secondaryToolbar, .doorHangerRight, dialog, .commentPopup {
   background-color: var(--bg4) !important;
 }
-dialog, .doorHangerRight, #viewsManager, #editorCommentsSidebar {
+dialog, .doorHangerRight, #viewsManager, #editorCommentsSidebar, .editToolbar, #editorUndoBar {
   box-shadow: 0 5px 15px rgba(0, 0, 0, .2), inset 0 0 0 .5px rgba(0, 0, 0, .28), 0 0 0 .5px rgba(0, 0, 0, .05) !important;
   border: none !important;
 @media (prefers-color-scheme: dark) {
-  box-shadow: 0 5px 15px rgba(0, 0, 0, .35), inset 0 0 0 1px rgba(255, 255, 255, .15), 0 0 0 1px rgba(0, 0, 0, .8) !important;
+  box-shadow: 0 5px 15px rgba(0, 0, 0, .35), inset 0 0 0 1px rgba(255, 255, 255, .15), 0 0 0 1px rgba(0, 0, 0, .5) !important;
 }
 }
-dialog::backdrop {
+dialog {
+  animation: panel-grow .25s !important;
+&::backdrop {
   background-color: transparent !important;
 }
-#secondaryToolbar, #editorCommentsSidebar, #editorSignatureParamsToolbar, #editorHighlightParamsToolbar, #editorFreeTextParamsToolbar, #editorInkParamsToolbar, #editorStampParamsToolbar, dialog, .commentPopup {
+}
+#editorUndoBar, #secondaryToolbar, #editorCommentsSidebar, #editorSignatureParamsToolbar, #editorHighlightParamsToolbar, #editorFreeTextParamsToolbar, #editorInkParamsToolbar, #editorStampParamsToolbar, dialog, .commentPopup {
   backdrop-filter: var(--bf2) !important;
+}
+#editorCommentParamsToolbar {
+  margin-block-start: 3px !important;
+  animation: panel-in .25s !important;
+}
+#editorSignatureParamsToolbar, #editorHighlightParamsToolbar, #editorFreeTextParamsToolbar, #editorInkParamsToolbar, #editorStampParamsToolbar, #secondaryToolbar {
+  margin-block-start: 5px !important;
+  animation: panel-in .25s !important;
+}
+#toolbarContainer {
+  background-color: light-dark(#fff, #1e1f1f) !important;
+  border-bottom: 1px solid light-dark(rgba(0, 0, 0, .1), rgba(255, 255, 255, .1)) !important;
+  box-shadow: none !important;
+}
+.secondaryButton {
+  --button-secondary-bg-color: light-dark(rgba(70, 70, 70, .12), rgba(255, 255, 255, .25)) !important;
+  --button-secondary-hover-bg-color: light-dark(rgba(70, 70, 70, .1), rgba(255, 255, 255, .3)) !important;
+  --button-secondary-active-bg-color: light-dark(rgba(70, 70, 70, .15), rgba(255, 255, 255, .2)) !important;
+}
+.commentPopup, .divider {
+  --divider-color: var(--border-color) !important;
+}
+#viewsManager {
+& #viewsManagerHeader {
+& #viewsManagerStatus {
+& #viewsManagerStatusAction {
+& #viewsManagerStatusActionLabelContainer > button {
+  background-color: #fff !important;
+  border-radius: 6px !important;
+&::before {
+  border-radius: 4px !important;
+}
+}
+}
+}
+}
+}
+#addSignatureTypeInput::placeholder {
+  opacity: 0.4;
+}
+#editorUndoBar {
+  --message-bar-icon-color: AccentColor !important;
+#editorUndoBarUndoButton{
+  border: none !important;
+}
+}
+input[type="checkbox"]:not(.reveal-password-checkbox) {
+  appearance: none !important;
+  background-color: light-dark(rgba(70, 70, 70, .12), rgba(170, 170, 170, .15)) !important;
+  border-radius: 4px !important;
+  border: none !important;
+  &:checked {
+  background-color: light-dark(AccentColor, color-mix(in srgb, AccentColor 90%, #000)) !important;
+  background-image: url("chrome://devtools/skin/images/check.svg") !important;
+  background-size: 14px;
+  background-repeat: no-repeat;
+  background-position: center;
+  -moz-context-properties: fill, stroke;
+  fill: #fff;
+  stroke: #fff;
+  border: none !important;
+  &:hover { background-color: light-dark(color-mix(in srgb, AccentColor 90%, #fff), color-mix(in srgb, AccentColor 80%, #fff)) !important; }
+  &:hover:active { background-color: light-dark(color-mix(in srgb, AccentColor 90%, #000), color-mix(in srgb, AccentColor 80%, #000)) !important; }
+}
 }
 }
 
-@-moz-document url-prefix("about:"), regexp("chrome:\/\/(?!devtools).*"), regexp(".*\\.pdf") {
+@-moz-document url-prefix("about:"), regexp("chrome:\/\/(?!devtools).*") {
 input[type="search"] {
   background-color: light-dark(rgba(85, 85, 85, .1), rgba(190, 190, 190, .1)) !important;
   border-color: transparent !important;
@@ -537,6 +653,9 @@ moz-message-bar {
 #prefs[has-visible-prefs] > .add > th,
 #prefs[has-visible-prefs] > .add > th::before {
   border: none !important;
+}
+#prefs > tr.odd {
+  background-color: var(--bg1) !important;
 }
 }
 
@@ -848,6 +967,14 @@ button {
 }
 .modalOverlayOuter, .contentSearchSuggestionTable, .confirmation-dialog {
   box-shadow: var(--bs1) !important;
+}
+.modal {
+  --button-background-color-ghost: light-dark(rgba(70, 70, 70, .12), rgba(170, 170, 170, .25)) !important;
+  --button-background-color-ghost-hover: light-dark(rgba(70, 70, 70, .1), rgba(170, 170, 170, .3)) !important;
+  --button-background-color-ghost-active: light-dark(rgba(70, 70, 70, .15), rgba(170, 170, 170, .2)) !important;
+}
+.icon-clear-input {
+  --button-background-color-ghost: transparent !important;
 }
 .customize-menu {
   background-color: var(--bg4) !important;

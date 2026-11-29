@@ -1617,6 +1617,7 @@
 :root.safari-v8-no-scroll
   #tabbrowser-tabs[orient="horizontal"]
   #tabbrowser-arrowscrollbox {
+  display: flex !important;
   width: var(--safari-v8-row-width) !important;
   min-width: 0 !important;
   max-width: 100% !important;
@@ -2415,6 +2416,7 @@
   width: 0 !important;
   min-width: 0 !important;
   max-width: 0 !important;
+  margin-inline-start: 4px !important;
   flex: 0 0 0 !important;
 }
 
@@ -2453,7 +2455,7 @@
   #TabsToolbar #new-tab-button {
   width: 37.5px !important;
   flex: 0 0 37.5px !important;
-  margin: 4px -1.5px 0 8px !important;
+  margin: 4px -1.5px 0 4.5px !important;
   clip-path: inset(-20px 1.5px -20px -20px);
 }
 
@@ -2467,10 +2469,10 @@
   clip-path: inset(-20px 1.5px -20px 0);
 }
 
-/* 37.5px button + 8px leading margin - 1.5px shared seam. */
+/* 37.5px button + 4.5px leading margin - 1.5px shared seam. */
 :root.safari-v8-no-scroll:not([customizing])
   #TabsToolbar #tabbrowser-tabs[orient="horizontal"] {
-  max-width: calc(100% - 44px) !important;
+  max-width: calc(100% - 40.5px) !important;
 }
 
 /* ===== SAFARI CAPSULE SHOULDER CALIBRATION ===== */
@@ -2500,8 +2502,10 @@
   border-radius: 19.5px 0 0 19.5px / 18px 0 0 18px !important;
 }
 
+/* Override upstream's 36px leading margin reserved for a fixed new-tab button. */
 :root.safari-v8-no-scroll:not([customizing])
   #PanelUI-menu-button {
+  margin-inline-start: -1.5px !important;
   border-radius: 0 19.5px 19.5px 0 / 0 18px 18px 0 !important;
 }
 
@@ -3004,20 +3008,22 @@
   color: light-dark(rgb(72, 72, 74), rgb(218, 218, 220)) !important;
 }
 
-/* Match the leading exterior gap to the established trailing gap.
- * The base rule positions the toolbar at anchor(right) + 3px.
+/* Keep a symmetric 4.5px gap on both sides of the tab shelf across all
+ * navigation states: sidebar-only, back-only, and combined back+forward.
  */
 :root.safari-v8-no-scroll #TabsToolbar {
-  left: calc(anchor(right) - 3.5px) !important;
+  left: calc(anchor(right) - 4px) !important;
 }
 
-/* When navigation is present, remove its excess leading reservation without
- * changing the capsule's trailing spacing or transition geometry.
- */
 :root.safari-v8-no-scroll:not([customizing])
   #nav-bar #back-button:has(+ #forward-button) {
   margin-inline-start: 1.5px !important;
   margin-inline-end: 8px !important;
+}
+
+:root.safari-v8-no-scroll:not([customizing])
+  #nav-bar #back-button:has(+ #forward-button[disabled]) {
+  margin-inline-end: 4.5px !important;
 }
 
 /* Keep the shelf height stable when only one tab remains.
