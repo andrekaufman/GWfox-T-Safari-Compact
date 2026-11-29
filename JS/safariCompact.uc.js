@@ -425,7 +425,10 @@
     if (active) {
       owner.classList.add("safari-v8-address");
     } else {
-      urlbar.classList.remove("safari-v8-newtab-enter");
+      urlbar.classList.remove(
+        "safari-v8-newtab-enter",
+        "safari-v8-focus-ring-settled"
+      );
     }
 
     if (noScrollLayoutEnabled()) updateNoScrollLayout();
@@ -1545,7 +1548,7 @@
         destination.left - destination.width / 2;
       // Extend the focus handoff's braking without changing tab opening.
       const timing = {
-        duration: 220, easing: "cubic-bezier(.16, 1, .3, 1)"
+        duration: 320, easing: "cubic-bezier(.16, 1, .3, 1)"
       };
       animateContentHandoff(glyphSlot, delta, timing);
       animateContentHandoff(
@@ -2142,9 +2145,12 @@
     clearControlOwner();
   }
 
-  function onWindowDeactivate() {
+  function onWindowDeactivate(event) {
     windowActive = false;
     clearPointerControls();
+    if (visible && (event?.type === "deactivate" || event?.target === window)) {
+      urlbar.classList.add("safari-v8-focus-ring-settled");
+    }
   }
 
   function onWindowActivate() {
@@ -2817,7 +2823,8 @@
     document.documentElement.classList.remove("safari-v8-address-active");
     urlbar.classList.remove(
       "safari-v8-moving", "safari-v8-visible",
-      "safari-v8-exact-close-hover", "safari-v8-newtab-enter"
+      "safari-v8-exact-close-hover", "safari-v8-newtab-enter",
+      "safari-v8-focus-ring-settled"
     );
     [
       "--safari-v8-left",

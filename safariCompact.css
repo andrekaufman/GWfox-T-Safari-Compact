@@ -1964,8 +1964,15 @@
     flex-basis 300ms cubic-bezier(.16, 1, .3, 1),
     margin-inline-start 300ms cubic-bezier(.16, 1, .3, 1) !important;
 }
+/* Clip inside the pill instead of on #urlbar, otherwise #urlbar cuts off
+ * the blue focus ring around the edges.
+ */
 :root.safari-v8-no-scroll #urlbar-container:has(#urlbar)
   #urlbar.safari-v8-moving {
+  overflow: visible !important;
+}
+:root.safari-v8-no-scroll #urlbar-container:has(#urlbar)
+  #urlbar.safari-v8-moving > .urlbar-input-container {
   overflow: clip !important;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -3018,4 +3025,48 @@
  */
 :root.safari-v8-no-scroll #tabbrowser-tabs[orient="horizontal"] {
   min-height: 38px !important;
+}
+
+/* ===== SAFARI FOCUS RING ===== */
+/* A transition is used instead of @keyframes because userChrome.css sets
+ * outline: none !important on .urlbar-input-container, which stops @keyframes
+ * from animating. Keep overflow: visible on #urlbar above so the ring isn't
+ * clipped.
+ */
+:root.safari-v8-no-scroll
+  #urlbar.safari-v8-moving > .urlbar-input-container,
+:root.safari-v8-no-scroll
+  #urlbar.safari-v8-moving.safari-v8-visible > .urlbar-input-container {
+  outline-style: solid !important;
+  outline-width: 16px !important;
+  outline-offset: -0.5px !important;
+  outline-color: transparent !important;
+}
+
+:root.safari-v8-no-scroll
+  #urlbar.safari-v8-moving.safari-v8-visible[focused]:not(:-moz-window-inactive)
+  > .urlbar-input-container {
+  outline-width: 3.5px !important;
+  outline-color: var(--focus-outline-color) !important;
+  transition:
+    outline-width 320ms cubic-bezier(.55, 0, .2, 1),
+    outline-color 320ms cubic-bezier(.25, 0, .9, .85)
+    !important;
+}
+
+/* Don't replay the animation when returning to a window that already had the
+ * address bar focused.
+ */
+:root.safari-v8-no-scroll
+  #urlbar.safari-v8-moving.safari-v8-visible.safari-v8-focus-ring-settled[focused]:not(:-moz-window-inactive)
+  > .urlbar-input-container {
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root.safari-v8-no-scroll
+    #urlbar.safari-v8-moving.safari-v8-visible[focused]:not(:-moz-window-inactive)
+    > .urlbar-input-container {
+    transition: none !important;
+  }
 }
