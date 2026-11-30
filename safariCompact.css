@@ -643,7 +643,7 @@
 #tabbrowser-tabs[orient="horizontal"]
   .tabbrowser-tab:not([pinned])
   :is(
-    .tab-audio-button,
+    .tab-audio-button:not(.safari-v8-audio-owner),
     .tab-note-icon
   ) {
   inset-inline-start: 7px !important;
@@ -2361,20 +2361,22 @@
   left: 3px !important;
   top: 2px !important;
   background: currentColor !important;
-  mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2028%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.9%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M22%2016A10%2010%200%201%201%2012%206C13%206%2014%207%2015%207%22%2F%3E%3Cpath%20d%3D%22M11%203L15%207L11%2011%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") center / contain no-repeat !important;
-  opacity: .76 !important;
+  mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2028%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M22.1%2016.65A10.1%2010.1%200%201%201%2012%206.55H16.5%22%2F%3E%3Cpath%20d%3D%22M11.6%201.5L16.65%206.55L11.6%2011.6%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") center / contain no-repeat !important;
+  opacity: .6 !important;
   transition: opacity 70ms ease-out !important;
   pointer-events: none !important;
 }
 
-#safari-v8-tab-reload:hover::before {
-  opacity: 1 !important;
+#safari-v8-tab-reload.safari-v8-stop::before {
+  width: 11px !important;
+  height: 11px !important;
+  left: 3.5px !important;
+  top: 3.5px !important;
+  mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2022%2022%22%3E%3Cpath%20d%3D%22M2.1%202.1L19.9%2019.9M19.9%202.1L2.1%2019.9%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222.05%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E") center / contain no-repeat !important;
 }
 
-/* Transform only the reload artwork; preserve its anchor and hit target. */
-#safari-v8-tab-reload::before {
-  transform-origin: center !important;
-  transform: rotate(0deg) scale(1.03) !important;
+#safari-v8-tab-reload:hover::before {
+  opacity: 1 !important;
 }
 
 /* Subtle glass hover: surface paint only, never content opacity.
@@ -2936,13 +2938,20 @@
   min-width: 0 !important;
 }
 
-/* Dense presentation: reserve reload space in the selected native face,
- * including when the address field is not focused. Never on hover alone.
+/* Reserve reload space only while the reload button is visible so maximally
+ * compressed selected tabs don't show an empty trailing gap when idle.
  */
 :root.safari-v8-no-scroll #tabbrowser-tabs[orient="horizontal"]
   #tabbrowser-arrowscrollbox .tabbrowser-tab[selected]:not([pinned])
   > .tab-stack > .tab-content {
-  padding-inline-end: 36px !important;
+  padding-inline-end: calc(var(--safari-v8-pill-end, 0px) + 10px) !important;
+}
+
+:root.safari-v8-no-scroll #tabbrowser-tabs[orient="horizontal"]
+  #tabbrowser-arrowscrollbox
+  .tabbrowser-tab.safari-v8-reload-visible[selected]:not([pinned])
+  > .tab-stack > .tab-content {
+  padding-inline-end: calc(var(--safari-v8-pill-end, 0px) + 36px) !important;
 }
 
 
@@ -2991,7 +3000,12 @@
   .tabbrowser-tab:not(
     [pinned], .safari-v8-address, .safari-v8-icon-only
   ) > .tab-stack > .tab-content
-  > :is(.tab-icon-stack, .tab-label-container) {
+  > :is(.tab-icon-stack, .tab-label-container),
+:root.safari-v8-no-scroll #tabbrowser-tabs[orient="horizontal"]
+  #tabbrowser-arrowscrollbox
+  .tabbrowser-tab.safari-v8-icon-only.safari-v8-audio-tab:not(
+    [pinned], .safari-v8-address
+  ) > .tab-stack > .tab-content > .tab-icon-stack {
   position: relative !important;
   left: var(--safari-v8-content-center, 0px) !important;
 }
@@ -3072,5 +3086,241 @@
     #urlbar.safari-v8-moving.safari-v8-visible[focused]:not(:-moz-window-inactive)
     > .urlbar-input-container {
     transition: none !important;
+  }
+}
+
+/* ===== SAFARI AUDIO CONTROL =====
+ * Firefox's .tab-audio-button is a moz-button whose icon and hover disc live
+ * inside a closed shadow tree (.button-background), so light-DOM rules cannot
+ * hide them individually. Setting opacity: 0 on the host hides all shadow
+ * artwork while keeping native mute/unmute, keyboard, and a11y behavior.
+ * The visible Safari icon is painted on .tab-content::after and the hover
+ * prompt on .tab-content::before.
+ */
+@keyframes safari-v8-audio-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes safari-v8-audio-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+:root.safari-v8-no-scroll
+  #urlbar.safari-v8-moving.safari-v8-visible.safari-v8-address-audio
+  > .urlbar-input-container {
+  padding-inline-end: 40px !important;
+}
+
+/*
+ * #TabsToolbar paints above #urlbar. In address mode, clip the hidden source
+ * tab down to just the 22px speaker strip so it stays visible and clickable
+ * over the URL pill without moving the DOM node or blocking text input.
+ */
+.tabbrowser-tab.safari-v8-address.safari-v8-audio-tab:not([pinned], [activemedia-blocked]) {
+  :root.safari-v8-no-scroll & > .tab-stack,
+  :root.safari-v8-no-scroll & > .tab-stack > .tab-content {
+    visibility: visible !important;
+    opacity: 1 !important;
+  }
+
+  :root.safari-v8-no-scroll & > .tab-stack > .tab-background {
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+
+  :root.safari-v8-address-active &,
+  :root.safari-v8-address-active & > .tab-stack,
+  :root.safari-v8-address-active & > .tab-stack > .tab-content {
+    pointer-events: auto !important;
+    clip-path: inset(0 var(--safari-v8-audio-end) 0 calc(100% - var(--safari-v8-audio-end) - 22px)) !important;
+  }
+
+  :root.safari-v8-address-active &:dir(rtl),
+  :root.safari-v8-address-active &:dir(rtl) > .tab-stack,
+  :root.safari-v8-address-active &:dir(rtl) > .tab-stack > .tab-content {
+    clip-path: inset(0 calc(100% - var(--safari-v8-audio-end) - 22px) 0 var(--safari-v8-audio-end)) !important;
+  }
+}
+
+#tabbrowser-tabs[orient="horizontal"] {
+  /* Offset from the tab edge so the speaker mirrors the close button inside the pill. */
+  .tabbrowser-tab[data-safari-v8-audio]:not([pinned], [activemedia-blocked]) {
+    :root.safari-v8-no-scroll & {
+      --safari-v8-audio-end: calc(var(--safari-v8-pill-end, 0px) + 8px);
+
+      > .tab-stack > .tab-content::after {
+        content: "" !important;
+        display: block !important;
+        position: absolute !important;
+        inset-inline-end: var(--safari-v8-audio-end) !important;
+        inset-block-start: 50% !important;
+        width: 22px !important;
+        height: 22px !important;
+        translate: 0 -50% !important;
+        pointer-events: none !important;
+        background-color: light-dark(rgb(118, 118, 118), rgba(255, 255, 255, .52)) !important;
+        mask-position: center !important;
+        mask-repeat: no-repeat !important;
+        mask-size: 14.5px 11.5px !important;
+        z-index: 4 !important;
+        transition: background-color 110ms ease-out !important;
+      }
+
+      &.safari-v8-audio-tab > .tab-stack > .tab-content::after {
+        animation: safari-v8-audio-fade-in 150ms ease-out both !important;
+      }
+
+      &.safari-v8-audio-exiting > .tab-stack > .tab-content::after {
+        animation: safari-v8-audio-fade-out 150ms ease-out forwards !important;
+      }
+
+      &:is([selected], [visuallyselected])[data-safari-v8-audio="muted"] > .tab-stack > .tab-content::after {
+        background-color: light-dark(rgb(127, 126, 127), rgba(255, 255, 255, .55)) !important;
+      }
+
+      &.safari-v8-audio-tab:is(.safari-v8-audio-hover, :has(.tab-audio-button.safari-v8-audio-owner:hover)) > .tab-stack > .tab-content::after {
+        background-color: light-dark(rgb(68, 68, 70), rgba(255, 255, 255, .85)) !important;
+      }
+
+      /* Mirror focus-visible from the hidden native button onto the visible icon. */
+      &.safari-v8-audio-tab:has(.tab-audio-button.safari-v8-audio-owner:focus-visible) > .tab-stack > .tab-content::after {
+        outline: 2px solid light-dark(rgb(0, 77, 242), rgb(64, 156, 255)) !important;
+        outline-offset: 1px !important;
+        border-radius: 4px !important;
+      }
+
+      &[data-safari-v8-audio="playing"] > .tab-stack > .tab-content::after {
+        mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2029%2023%22%3E%3Cpath%20fill%3D%22black%22%20d%3D%22M2%206.65H6.3L12.3%201.35C13.5%200.3%2015%200.85%2015%202.35V20.65C15%2022.15%2013.5%2022.7%2012.3%2021.65L6.3%2016.35H2A2%202%200%200%201%200%2014.35V8.65A2%202%200%200%201%202%206.65Z%22%2F%3E%3Cpath%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20d%3D%22M19.83%206.78A7.35%207.35%200%200%201%2019.83%2016.22%22%2F%3E%3Cpath%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20d%3D%22M24.66%203.62A13.1%2013.1%200%200%201%2024.66%2019.38%22%2F%3E%3C%2Fsvg%3E") !important;
+      }
+
+      &[data-safari-v8-audio="muted"] > .tab-stack > .tab-content::after {
+        mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2029%2023%22%3E%3Cg%20transform%3D%22translate%285%200%29%22%3E%3Cpath%20fill%3D%22black%22%20d%3D%22M2%206.65H6.3L12.3%201.35C13.5%200.3%2015%200.85%2015%202.35V20.65C15%2022.15%2013.5%2022.7%2012.3%2021.65L6.3%2016.35H2A2%202%200%200%201%200%2014.35V8.65A2%202%200%200%201%202%206.65Z%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") !important;
+      }
+    }
+
+    :root.safari-v8-no-scroll:not(:-moz-window-inactive) &:is([selected], [visuallyselected])[data-safari-v8-audio="playing"] > .tab-stack > .tab-content::after {
+      background-color: light-dark(rgb(0, 77, 242), rgb(10, 132, 255)) !important;
+    }
+
+    :root.safari-v8-no-scroll:not(:-moz-window-inactive) &.safari-v8-audio-tab:is([selected], [visuallyselected])[data-safari-v8-audio="playing"]:is(.safari-v8-audio-hover, :has(.tab-audio-button.safari-v8-audio-owner:hover)) > .tab-stack > .tab-content::after {
+      background-color: light-dark(rgb(6, 16, 170), rgb(64, 156, 255)) !important;
+    }
+  }
+
+  :root.safari-v8-no-scroll & .tabbrowser-tab.safari-v8-audio-tab:not([pinned], [activemedia-blocked]) {
+    .tab-icon-overlay {
+      display: none !important;
+    }
+
+    .tab-audio-button.safari-v8-audio-owner {
+      appearance: none !important;
+      display: block !important;
+      position: absolute !important;
+      left: auto !important;
+      right: auto !important;
+      inset-inline-start: auto !important;
+      inset-inline-end: var(--safari-v8-audio-end) !important;
+      inset-block-start: 50% !important;
+      inset-block-end: auto !important;
+      width: 22px !important;
+      min-width: 22px !important;
+      max-width: 22px !important;
+      height: 22px !important;
+      min-height: 22px !important;
+      max-height: 22px !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      translate: none !important;
+      transform: translateY(-50%) !important;
+      scale: 1 !important;
+      visibility: visible !important;
+      opacity: 0 !important;
+      pointer-events: auto !important;
+      cursor: default !important;
+      border: 0 !important;
+      outline: 0 !important;
+      transition: none !important;
+      z-index: 5 !important;
+    }
+  }
+
+  :root.safari-v8-no-scroll & #tabbrowser-arrowscrollbox .tabbrowser-tab.safari-v8-audio-tab:not([pinned], [activemedia-blocked]) {
+    > .tab-stack > .tab-content {
+      position: relative !important;
+      padding-inline-end: calc(var(--safari-v8-pill-end, 0px) + 35px) !important;
+      overflow: hidden !important;
+    }
+
+    &.safari-v8-reload-visible > .tab-stack > .tab-content {
+      padding-inline-end: calc(var(--safari-v8-pill-end, 0px) + 57px) !important;
+    }
+
+    &.safari-v8-icon-only > .tab-stack > .tab-content {
+      padding-inline: 8px calc(var(--safari-v8-pill-end, 0px) + 31px) !important;
+    }
+
+    /* Override GWfox-T's audio label margin (userChrome.css) and let hostnames ellipsize cleanly. */
+    .tab-label-container {
+      margin: 0 !important;
+    }
+
+    .tab-label[data-safari-display-label],
+    .tab-label[data-safari-display-label]::after {
+      width: auto !important;
+      max-width: 100% !important;
+    }
+
+    &:is([selected], [visuallyselected]):not(.safari-v8-address, .safari-v8-icon-only) {
+      /* Sequential fade-out then fade-in so the prompt and hostname never overlap. */
+      > .tab-stack > .tab-content > :is(.tab-icon-stack, .tab-label-container) {
+        transition: opacity 80ms ease-out 65ms !important;
+      }
+
+      > .tab-stack > .tab-content[data-safari-v8-audio-hint]::before {
+        content: attr(data-safari-v8-audio-hint) !important;
+        position: absolute !important;
+        inset-block: 0 !important;
+        inset-inline-start: var(--safari-v8-audio-hint-start, 14px) !important;
+        inset-inline-end: var(--safari-v8-audio-hint-end, 35px) !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        font: menu !important;
+        color: light-dark(rgb(94, 96, 100), rgba(255, 255, 255, .74)) !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        pointer-events: none !important;
+        z-index: 3 !important;
+        opacity: 0 !important;
+        transition: opacity 60ms ease-out 0ms !important;
+      }
+
+      &.safari-v8-audio-hint-active {
+        > .tab-stack > .tab-content > :is(.tab-icon-stack, .tab-label-container) {
+          opacity: 0 !important;
+          transition: opacity 65ms ease-out 0ms !important;
+        }
+
+        > .tab-stack > .tab-content[data-safari-v8-audio-hint]::before {
+          opacity: 1 !important;
+          transition: opacity 80ms ease-out 70ms !important;
+        }
+      }
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root.safari-v8-no-scroll #tabbrowser-tabs[orient="horizontal"] {
+    .tabbrowser-tab[data-safari-v8-audio] > .tab-stack > .tab-content::after,
+    #tabbrowser-arrowscrollbox .tabbrowser-tab.safari-v8-audio-tab > .tab-stack > .tab-content::before,
+    #tabbrowser-arrowscrollbox .tabbrowser-tab.safari-v8-audio-tab > .tab-stack > .tab-content > :is(.tab-icon-stack, .tab-label-container) {
+      animation: none !important;
+      transition: none !important;
+    }
   }
 }

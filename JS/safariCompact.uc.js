@@ -431,6 +431,7 @@
       );
     }
 
+    syncAddressAudioReservation();
     if (noScrollLayoutEnabled()) updateNoScrollLayout();
     return active;
   }
@@ -535,8 +536,11 @@
 
   function hideReload() {
     reloadHover = false;
+    reloadActiveInset = null;
+    clearReloadStopSync();
     controlState.reloadVisible = false;
     reloadButton.classList.remove("visible");
+    setReloadReservedTab(null);
   }
 
   function setVisible(
@@ -754,11 +758,13 @@
           metric.contentStyle) {
         const style = metric.contentStyle;
         const gap = Math.max(5.5, pixels(style.columnGap));
+        const audioTrailing =
+          metric.tab.classList.contains("safari-v8-audio-tab") ? 35 : 8;
         const textBudget = metric.contentRect.width -
           pixels(style.borderLeftWidth) -
           pixels(style.borderRightWidth) -
           Math.max(30, pixels(style.paddingLeft)) -
-          Math.max(8, pixels(style.paddingRight)) -
+          Math.max(audioTrailing, pixels(style.paddingRight)) -
           metric.iconRect.width - gap;
         const minimumTextBudget = 2.75 * (metric.fontSize || 13);
         const releasedWidth = snapshot.closing
@@ -1024,31 +1030,47 @@
     }
   }
 
+  function computeTabCenterCorrection(
+    tab, content, icon, labelContainer, iconOnly, startInset, endInset
+  ) {
+    const isAudioIconOnly = iconOnly &&
+      tab.classList.contains("safari-v8-audio-tab");
+    if (!content || !icon ||
+        (!isAudioIconOnly && (iconOnly || !labelContainer))) {
+      return 0;
+    }
+    const style = getComputedStyle(content);
+    const leading = pixels(style.paddingLeft);
+    const trailing = pixels(style.paddingRight);
+    const groupWidth = isAudioIconOnly
+      ? icon.offsetWidth
+      : icon.offsetWidth + labelContainer.offsetWidth + pixels(style.columnGap);
+    const freeSpace = Math.max(
+      0,
+      content.clientWidth - leading - trailing - groupWidth
+    );
+    const desired = (startInset - endInset - (leading - trailing)) / 2;
+    const maxShift = freeSpace / 2;
+    return Math.max(-maxShift, Math.min(maxShift, desired));
+  }
+
   function centerInactiveTabContent(tabGeometry, active) {
     /*
      * The icon-only class commit changes intrinsic content widths. This is a
      * documented endpoint flush: read every correction first, then publish.
      */
-    const updates = tabGeometry.map(metric => {
-      let correction = 0;
-      if (!metric.iconOnly && metric.content && metric.icon &&
-          metric.labelContainer) {
-        const style = getComputedStyle(metric.content);
-        const leading = pixels(style.paddingLeft);
-        const trailing = pixels(style.paddingRight);
-        const groupWidth = metric.icon.offsetWidth +
-          metric.labelContainer.offsetWidth + pixels(style.columnGap);
-        const freeSpace = Math.max(
-          0,
-          metric.content.clientWidth - leading - trailing - groupWidth
-        );
-        const desired =
-          (metric.startInset - metric.endInset - (leading - trailing)) / 2;
-        const maxShift = freeSpace / 2;
-        correction = Math.max(-maxShift, Math.min(maxShift, desired));
-      }
-      return {tab: metric.tab, correction};
-    });
+    const updates = tabGeometry.map(metric => ({
+      tab: metric.tab,
+      correction: computeTabCenterCorrection(
+        metric.tab,
+        metric.content,
+        metric.icon,
+        metric.labelContainer,
+        metric.iconOnly,
+        metric.startInset,
+        metric.endInset
+      )
+    }));
 
     for (const update of updates) {
       setPixelProperty(
@@ -1057,6 +1079,404 @@
         update.correction
       );
     }
+  }
+
+  function centerSingleTabContent(tab) {
+    if (!tab?.isConnected || !noScrollLayoutEnabled() ||
+        tab.pinned || tab.classList.contains("safari-v8-address")) return;
+    const correction = computeTabCenterCorrection(
+      tab,
+      tab.querySelector(".tab-content"),
+      tab.querySelector(".tab-icon-stack"),
+      tab.querySelector(".tab-label-container"),
+      tab.classList.contains("safari-v8-icon-only"),
+      pixels(tab.style.getPropertyValue("--safari-v8-pill-start")),
+      pixels(tab.style.getPropertyValue("--safari-v8-pill-end"))
+    );
+    setPixelProperty(tab, "--safari-v8-content-center", correction);
+  }
+
+  let reloadReservedTab = null;
+
+  function setReloadReservedTab(tab) {
+    const next = tab?.isConnected && !tab.pinned && !tab.closing ? tab : null;
+    if (reloadReservedTab === next) return;
+    const prev = reloadReservedTab;
+    reloadReservedTab = next;
+    if (prev?.isConnected) {
+      prev.classList.remove("safari-v8-reload-visible");
+      centerSingleTabContent(prev);
+    }
+    if (next) {
+      next.classList.add("safari-v8-reload-visible");
+      centerSingleTabContent(next);
+    }
+  }
+
+  const AUDIO_STATE_ATTRIBUTES = ["soundplaying", "muted"];
+  const AUDIO_OWNER_EVENTS = ["pointerdown", "mousedown", "dblclick", "dragstart"];
+  const AUDIO_HINT_DELAY_MS = 220;
+  const AUDIO_HINT_EXIT_MS = 65;
+  const audioBoundOwners = new Set();
+  const audioTimers = new Map();
+  const audioHints = { mute: "", unmute: "" };
+  const reloadLabels = { reload: reloadButton.title, stop: "Stopp" };
+  let previousSelectedAudioTab = selectedTab();
+  let audioHoverTab = null;
+  let audioHintExitingTab = null;
+  let lastPointer = null;
+  let reloadActiveInset = null;
+  let reloadPendingStop = false;
+
+  function isPointerOver(element) {
+    if (!element?.isConnected) return false;
+    if (element.matches(":hover")) return true;
+    if (!lastPointer) return false;
+    const rect = element.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 &&
+      lastPointer.x >= rect.left && lastPointer.x <= rect.right &&
+      lastPointer.y >= rect.top && lastPointer.y <= rect.bottom;
+  }
+
+  // Pull localized labels from Firefox's own Fluent bundles so the inline
+  // audio prompt and stop/reload button match the browser language automatically.
+  document.l10n?.formatMessages([
+    { id: "tabbrowser-mute-tab-audio-aria-label" },
+    { id: "tabbrowser-unmute-tab-audio-aria-label" },
+    { id: "toolbar-button-reload-2" },
+    { id: "toolbar-button-stop-2" }
+  ]).then(([mute, unmute, reload, stop]) => {
+    if (lifecycle.disposed) return;
+    const attrValue = (msg, name) =>
+      msg?.attributes?.find(attr => attr.name === name)?.value || "";
+    audioHints.mute = attrValue(mute, "aria-label");
+    audioHints.unmute = attrValue(unmute, "aria-label");
+    reloadLabels.reload = attrValue(reload, "label") || reloadLabels.reload;
+    reloadLabels.stop = attrValue(stop, "label") || reloadLabels.stop;
+    syncReloadButtonMode();
+    for (const tab of gBrowser.tabs) {
+      if (tab.classList.contains("safari-v8-audio-tab")) syncAudioHint(tab);
+    }
+  }).catch(() => {});
+
+  function syncAudioHint(tab, owner = tab.querySelector(".tab-audio-button")) {
+    const content = tab.querySelector(".tab-content");
+    if (!content) return;
+    const muted = tab.getAttribute("data-safari-v8-audio") === "muted";
+    const hint = (muted ? audioHints.unmute : audioHints.mute) ||
+      owner?.getAttribute("aria-label") || "";
+    if (hint) {
+      if (content.getAttribute("data-safari-v8-audio-hint") !== hint) {
+        content.setAttribute("data-safari-v8-audio-hint", hint);
+      }
+    } else {
+      content.removeAttribute("data-safari-v8-audio-hint");
+    }
+  }
+
+  // Keep Firefox's native .tab-audio-button as the click and a11y target while
+  // CSS paints the Safari speaker outside its shadow tree.
+  function findAudioButton(tab) {
+    if (!tab || tab.pinned || tab.closing ||
+        tab.hasAttribute("activemedia-blocked")) return null;
+    const button = tab.querySelector(".tab-audio-button");
+    return button?.isConnected && !button.hidden && !button.disabled &&
+      button.getAttribute("aria-hidden") !== "true"
+      ? button : null;
+  }
+
+  function isTabLoading(tab) {
+    return Boolean(
+      tab?.isConnected &&
+      (tab.hasAttribute("busy") ||
+        tab.linkedBrowser?.webProgress?.isLoadingDocument)
+    );
+  }
+
+  function setReloadStopState(stopping) {
+    const label = stopping ? reloadLabels.stop : reloadLabels.reload;
+    setClassState(reloadButton, "safari-v8-stop", stopping);
+    if (reloadButton.title !== label) {
+      reloadButton.title = label;
+      reloadButton.setAttribute("aria-label", label);
+    }
+  }
+
+  function clearReloadStopSync() {
+    reloadPendingStop = false;
+    scheduler.cancelTimer("reload-stop-sync");
+  }
+
+  function syncReloadButtonMode(tab = controlTargetTab() || selectedTab()) {
+    setReloadStopState(
+      isTabLoading(tab) || (reloadPendingStop && tab === selectedTab())
+    );
+  }
+
+  function canReloadTabPage(tab) {
+    return Boolean(tab) &&
+      !(visible && tab === addressOwner && urlbar.hasAttribute("usertyping")) &&
+      (!isBlankNewTab(tab) || isTabLoading(tab));
+  }
+
+  function reloadTrailingCenterInset(tab) {
+    return tab?.classList.contains("safari-v8-audio-tab") ? 41 : 18;
+  }
+
+  function syncAddressAudioReservation() {
+    const owner = visible ? addressState.owner : null;
+    urlbar.classList.toggle(
+      "safari-v8-address-audio",
+      Boolean(owner?.isConnected && owner.classList.contains("safari-v8-audio-tab"))
+    );
+  }
+
+  let hintMeasureCtx = null;
+
+  function measureHintWidth(text, content) {
+    if (!hintMeasureCtx) {
+      hintMeasureCtx = document.createElement("canvas").getContext("2d");
+    }
+    if (!hintMeasureCtx) return text.length * 7;
+    const font = getComputedStyle(content, "::before").font ||
+      getComputedStyle(content).font;
+    if (font) hintMeasureCtx.font = font;
+    return Math.ceil(hintMeasureCtx.measureText(text).width);
+  }
+
+  function updateAudioHintGeometry(tab) {
+    if (!tab?.isConnected ||
+        tab !== selectedTab() ||
+        !tab.classList.contains("safari-v8-audio-tab") ||
+        tab.classList.contains("safari-v8-icon-only") ||
+        tab.classList.contains("safari-v8-address")) return false;
+    const content = tab.querySelector(".tab-content");
+    const hint = content?.getAttribute("data-safari-v8-audio-hint");
+    if (!hint) return false;
+
+    const startInset = pixels(tab.style.getPropertyValue("--safari-v8-pill-start"));
+    const endInset = pixels(tab.style.getPropertyValue("--safari-v8-pill-end"));
+    const reservedEnd = endInset +
+      (tab.classList.contains("safari-v8-reload-visible") ? 57 : 35);
+    const minHintWidth = measureHintWidth(hint, content) + 8;
+    if (content.clientWidth - reservedEnd - 14 < minHintWidth) return false;
+
+    // Mirror the trailing reservation on the leading side so the hover text
+    // aligns with the pill center, falling back only when the text needs more room.
+    const symmetricStart = reservedEnd + startInset - endInset;
+    const hintStart =
+      content.clientWidth - symmetricStart - reservedEnd >= minHintWidth
+        ? symmetricStart
+        : Math.max(14, content.clientWidth - reservedEnd - minHintWidth);
+
+    setPixelProperty(tab, "--safari-v8-audio-hint-start", hintStart);
+    setPixelProperty(tab, "--safari-v8-audio-hint-end", reservedEnd);
+    return true;
+  }
+
+  function clearAudioHintExit() {
+    scheduler.cancelTimer("audio-hint-close-restore");
+    audioHintExitingTab = null;
+  }
+
+  function showCloseForTab(tab, { force = false } = {}) {
+    if (audioHintExitingTab && tab !== audioHintExitingTab) {
+      clearAudioHintExit();
+    }
+    if (force || tab !== audioHintExitingTab) {
+      showClose(tab);
+    }
+  }
+
+  function setAudioHoverTab(tab) {
+    const next = tab?.isConnected && tab.classList.contains("safari-v8-audio-tab")
+      ? tab : null;
+    if (audioHoverTab === next) {
+      if (!next) return false;
+      syncAudioHint(next);
+      if (next.classList.contains("safari-v8-audio-hint-active")) {
+        const fits = updateAudioHintGeometry(next);
+        next.classList.toggle("safari-v8-audio-hint-active", fits);
+        return fits;
+      }
+      return false;
+    }
+
+    scheduler.cancelTimer("audio-hint-enter");
+    if (audioHoverTab) {
+      const prev = audioHoverTab;
+      const wasHintActive = prev.classList.contains("safari-v8-audio-hint-active");
+      // Keep the hint inset properties intact while ::before fades out so the
+      // label stays centered instead of snapping left mid-transition.
+      prev.classList.remove("safari-v8-audio-hover", "safari-v8-audio-hint-active");
+      if (wasHintActive) {
+        audioHintExitingTab = prev;
+        scheduler.scheduleTimer("audio-hint-close-restore", () => {
+          const restoreTab = audioHintExitingTab;
+          audioHintExitingTab = null;
+          if (!audioHoverTab && restoreTab && tabCloseTarget === restoreTab &&
+              validTabOwner(restoreTab) &&
+              (!visible || restoreTab !== addressOwner)) {
+            showClose(restoreTab);
+          }
+        }, AUDIO_HINT_EXIT_MS);
+      }
+    }
+
+    audioHoverTab = next;
+    if (!next) return false;
+
+    clearAudioHintExit();
+    syncAudioHint(next);
+    next.classList.add("safari-v8-audio-hover");
+    if (next === selectedTab()) {
+      scheduler.scheduleTimer("audio-hint-enter", () => {
+        if (audioHoverTab !== next || next !== selectedTab() || !next.isConnected) return;
+        syncAudioHint(next);
+        if (!updateAudioHintGeometry(next)) return;
+        next.classList.add("safari-v8-audio-hint-active");
+        hideClose();
+      }, AUDIO_HINT_DELAY_MS);
+    }
+    return false;
+  }
+
+  function clearAudioTimer(tab) {
+    const timer = audioTimers.get(tab);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      audioTimers.delete(tab);
+    }
+    tab?.classList?.remove("safari-v8-audio-exiting");
+  }
+
+  function scheduleAudioTimer(tab, delay, callback) {
+    clearAudioTimer(tab);
+    audioTimers.set(tab, window.setTimeout(() => {
+      audioTimers.delete(tab);
+      if (lifecycle.disposed || !tab.isConnected) return;
+      callback();
+    }, delay));
+  }
+
+  // Stop primary-button events from selecting the tab, opening the URL bar, or
+  // starting a drag while letting Firefox's native click mute handler run.
+  function onAudioOwnerEvent(event) {
+    if (!event.isTrusted || event.button !== 0) return;
+    selectedTabClickCandidate = null;
+    event.stopPropagation();
+    if (event.type === "dblclick" || event.type === "dragstart") {
+      event.preventDefault();
+    }
+  }
+
+  function bindAudioOwner(owner, bound) {
+    if (bound === audioBoundOwners.has(owner)) return;
+    for (const type of AUDIO_OWNER_EVENTS) {
+      owner[bound ? "addEventListener" : "removeEventListener"](
+        type, onAudioOwnerEvent, true
+      );
+    }
+    audioBoundOwners[bound ? "add" : "delete"](owner);
+  }
+
+  function clearAudioPolicy(tab, { immediate = false } = {}) {
+    const wasAudio = tab.classList.contains("safari-v8-audio-tab");
+    clearAudioTimer(tab);
+    if (audioHoverTab === tab) setAudioHoverTab(null);
+    if (audioHintExitingTab === tab) clearAudioHintExit();
+
+    tab.classList.remove(
+      "safari-v8-audio-tab", "safari-v8-audio-hover", "safari-v8-audio-hint-active"
+    );
+    tab.style.removeProperty("--safari-v8-audio-hint-start");
+    tab.style.removeProperty("--safari-v8-audio-hint-end");
+    tab.querySelector(".tab-content")?.removeAttribute("data-safari-v8-audio-hint");
+
+    for (const node of tab.querySelectorAll(".tab-audio-button")) {
+      bindAudioOwner(node, false);
+      node.classList.remove("safari-v8-audio-owner");
+    }
+
+    const fadeOut = !immediate && wasAudio && !tab.closing && !tab.pinned &&
+      tab.hasAttribute("data-safari-v8-audio") &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (fadeOut) {
+      scheduleAudioTimer(tab, 165, () => {
+        tab.classList.remove("safari-v8-audio-exiting");
+        tab.removeAttribute("data-safari-v8-audio");
+      });
+      tab.classList.add("safari-v8-audio-exiting");
+    } else {
+      tab.removeAttribute("data-safari-v8-audio");
+    }
+  }
+
+  function reconcileAudioControl(tab) {
+    if (!tab?.isConnected || !tab.matches?.(".tabbrowser-tab")) return false;
+
+    const wasAudio = tab.classList.contains("safari-v8-audio-tab");
+    const hasAudio = AUDIO_STATE_ATTRIBUTES.some(name => tab.hasAttribute(name));
+    const blockedOrGone = tab.pinned || tab.closing ||
+      tab.hasAttribute("activemedia-blocked");
+
+    if (hasAudio) {
+      clearAudioTimer(tab);
+    } else if (wasAudio && !blockedOrGone) {
+      // Unmuting clears [muted] before [soundplaying] arrives from Firefox's
+      // audio pipeline. While MediaController reports active playback, keep
+      // the playing state instead of blinking back to the URL.
+      if (audioTimers.has(tab)) return false;
+      const playing = tab.linkedBrowser?.browsingContext?.mediaController?.isPlaying;
+      if (tab.getAttribute("data-safari-v8-audio") === "muted" && playing) {
+        tab.setAttribute("data-safari-v8-audio", "playing");
+        syncAudioHint(tab);
+        const btn = tab.querySelector(".tab-audio-button");
+        if (audioHoverTab === tab || isPointerOver(btn)) setAudioHoverTab(tab);
+        scheduleAudioTimer(tab, 650, () => {
+          if (AUDIO_STATE_ATTRIBUTES.some(name => tab.hasAttribute(name))) return;
+          clearAudioPolicy(tab);
+          syncAddressAudioReservation();
+          if (noScrollLayoutEnabled()) updateNoScrollLayout();
+        });
+        return false;
+      }
+    }
+
+    const owner = hasAudio ? findAudioButton(tab) : null;
+
+    if (!owner) {
+      if (wasAudio || tab.querySelector(".safari-v8-audio-owner")) {
+        clearAudioPolicy(tab, { immediate: blockedOrGone });
+        syncAddressAudioReservation();
+        return true;
+      }
+      if (tab === addressState.owner) syncAddressAudioReservation();
+      return false;
+    }
+
+    owner.classList.add("safari-v8-audio-owner");
+    bindAudioOwner(owner, true);
+
+    tab.classList.add("safari-v8-audio-tab");
+    tab.setAttribute("data-safari-v8-audio", tab.hasAttribute("muted") ? "muted" : "playing");
+    syncAudioHint(tab, owner);
+    if (audioHoverTab === tab || isPointerOver(owner)) setAudioHoverTab(tab);
+    syncAddressAudioReservation();
+
+    return !wasAudio;
+  }
+
+  function reconcileAudioControls() {
+    if (lifecycle.disposed) return;
+    for (const tab of gBrowser.tabs) reconcileAudioControl(tab);
+  }
+
+  function isEmbeddedControlTarget(target) {
+    return Boolean(target?.closest?.(
+      ".tab-close-button, .safari-v8-audio-owner, " +
+      "#safari-v8-exact-close, #safari-v8-tab-reload"
+    ));
   }
 
   function updateNoScrollLayout() {
@@ -1916,7 +2336,11 @@
         };
 
         clipControl(closeButton, rect.left + 9);
-        clipControl(reloadButton, rect.right - 27);
+        const reloadInset = reloadTrailingCenterInset(owner);
+        const reloadLeft = getComputedStyle(owner).direction === "rtl"
+          ? rect.left + reloadInset - 9
+          : rect.right - reloadInset - 9;
+        clipControl(reloadButton, reloadLeft);
 
         const setCoordinate = (element, name, value) => {
           const next = `${value}px`;
@@ -1935,7 +2359,7 @@
         }
         if (reloadHover) {
           if (owner === selectedTab()) {
-            setCoordinate(reloadButton, "--reload-left", rect.right - 27);
+            setCoordinate(reloadButton, "--reload-left", reloadLeft);
             setCoordinate(
               reloadButton,
               "--reload-top",
@@ -2076,16 +2500,12 @@
 
   function canReloadSelectedTab() {
     const tab = controlTargetTab();
-    const spec = tab?.linkedBrowser?.currentURI?.spec || "";
     const hovered = Boolean(tab?.matches(":hover")) ||
       (visible && tab === addressOwner && urlbar.matches(":hover")) ||
       (closeHover && closeButton.matches(":hover")) ||
       (reloadHover && reloadButton.matches(":hover"));
     return Boolean(tab) && tab === selectedTab() && hovered &&
-      !(visible && urlbar.hasAttribute("usertyping")) &&
-      spec !== "about:newtab" &&
-      spec !== "about:home" &&
-      spec !== "about:blank";
+      canReloadTabPage(tab);
   }
 
   function positionReloadButton() {
@@ -2101,7 +2521,18 @@
 
     updateControlColor();
     const size = 18;
-    const centerX = rect.right - 18;
+    const targetTab = controlTargetTab();
+    syncReloadButtonMode(targetTab);
+    const naturalInset = reloadTrailingCenterInset(targetTab);
+    // Keep reload anchored under the pointer if audio stops while hovering it;
+    // once the pointer leaves, the next hover returns to the normal slot.
+    const inset =
+      reloadActiveInset === 41 && naturalInset === 18 && isPointerOver(reloadButton)
+        ? 41
+        : naturalInset;
+    reloadActiveInset = inset;
+    const rtl = getComputedStyle(targetTab).direction === "rtl";
+    const centerX = rtl ? rect.left + inset : rect.right - inset;
     const centerY = rect.top + rect.height / 2;
     setPixelProperty(
       reloadButton,
@@ -2132,12 +2563,18 @@
     reloadHover = true;
     controlState.reloadVisible = true;
     positionReloadButton();
-    if (reloadHover) reloadButton.classList.add("visible");
+    if (reloadHover) {
+      reloadButton.classList.add("visible");
+      setReloadReservedTab(controlTargetTab());
+    }
   }
 
   let windowActive = document.hasFocus();
 
   function clearPointerControls() {
+    lastPointer = null;
+    setAudioHoverTab(null);
+    clearAudioHintExit();
     hideClose();
     hideReload();
     setTabCloseTarget(null);
@@ -2159,12 +2596,14 @@
   function onPointerMove(event) {
     if (lifecycle.disposed || !windowActive || !event.isTrusted ||
         event.type !== "pointermove") return;
+    lastPointer = { x: event.clientX, y: event.clientY };
     // Drag ownership must not follow tabs crossed by the pointer.
     if (dragAdapter.owner) return;
     const onClose =
       event.target === closeButton || closeButton.contains(event.target);
     const onReload =
       event.target === reloadButton || reloadButton.contains(event.target);
+    const audioOwner = event.target.closest?.(".safari-v8-audio-owner");
 
     const hoveredTab =
       event.target.closest?.(".tabbrowser-tab:not([pinned])");
@@ -2172,6 +2611,33 @@
     const validTab = Boolean(
       hoveredTab && !hoveredTab.hidden && !hoveredTab.closing
     );
+
+    if (audioOwner && validTab) {
+      const showingHint = setAudioHoverTab(hoveredTab);
+      if (visible && hoveredTab === addressOwner) {
+        // The clipped address-mode speaker sits above #urlbar; keep address
+        // editing untouched and never show reload over the URL input.
+        setTabCloseTarget(null);
+        hideClose();
+        hideReload();
+        return;
+      }
+      if (hoveredTab !== tabCloseTarget) {
+        tabCloseTarget?.classList.remove("safari-v8-close-over-icon");
+        setTabCloseTarget(hoveredTab);
+      }
+      if (showingHint) {
+        // Match Safari: hide the leading close disc while the inline mute
+        // prompt is shown, but keep reload visible beside the speaker.
+        hideClose();
+      } else {
+        showClose(tabCloseTarget);
+      }
+      showReload();
+      return;
+    }
+
+    setAudioHoverTab(null);
 
     if (visible) {
       const rect = urlbar.getBoundingClientRect();
@@ -2194,7 +2660,7 @@
           setTabCloseTarget(hoveredTab);
         }
 
-        showClose(tabCloseTarget);
+        showCloseForTab(tabCloseTarget);
         showReload();
         return;
       }
@@ -2249,11 +2715,12 @@
     );
 
     if (keep) {
-      showClose(tabCloseTarget);
+      showCloseForTab(tabCloseTarget, { force: onClose });
       showReload();
       return;
     }
 
+    clearAudioHintExit();
     hideClose();
     hideReload();
     tabCloseTarget?.classList.remove("safari-v8-close-over-icon");
@@ -2311,13 +2778,32 @@
         !reloadButton.classList.contains("visible") ||
         !canReloadSelectedTab()) return;
 
-    hideReload();
-    clearControlOwner();
+    if (reloadButton.classList.contains("safari-v8-stop") || isTabLoading(tab)) {
+      clearReloadStopSync();
+      setReloadStopState(false);
+      if (typeof tab.linkedBrowser?.stop === "function") {
+        tab.linkedBrowser.stop();
+      } else {
+        tab.linkedBrowser?.webNavigation?.stop(Ci.nsIWebNavigation.STOP_ALL);
+      }
+      return;
+    }
+
+    // Switch to the stop cross synchronously on click instead of waiting for
+    // Firefox's async [busy] IPC round-trip; reconcile shortly after if the
+    // reload aborts or completes before [busy] toggles.
+    reloadPendingStop = true;
+    setReloadStopState(true);
     if (typeof gBrowser.reloadTab === "function") {
       gBrowser.reloadTab(tab);
     } else {
       tab.linkedBrowser.reload();
     }
+    scheduler.scheduleTimer("reload-stop-sync", () => {
+      reloadPendingStop = false;
+      syncReloadButtonMode(tab);
+      if (reloadHover) positionReloadButton();
+    }, 250);
   }
 
   function onTabPointerDown(event) {
@@ -2328,7 +2814,7 @@
       event.type !== "pointerdown" ||
       event.button !== 0 ||
       event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
-      event.target.closest?.(".tab-close-button")
+      isEmbeddedControlTarget(event.target)
     ) {
       return;
     }
@@ -2353,7 +2839,7 @@
       event.type !== "click" ||
       event.button !== 0 ||
       event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
-      event.target.closest?.(".tab-close-button")
+      isEmbeddedControlTarget(event.target)
     ) {
       return;
     }
@@ -2365,6 +2851,22 @@
 
   function onTabSelect() {
     if (lifecycle.disposed) return;
+    const nextSelectedAudioTab = selectedTab();
+    if (previousSelectedAudioTab &&
+        previousSelectedAudioTab !== nextSelectedAudioTab) {
+      reconcileAudioControl(previousSelectedAudioTab);
+    }
+    if (nextSelectedAudioTab) {
+      reconcileAudioControl(nextSelectedAudioTab);
+    }
+    previousSelectedAudioTab = nextSelectedAudioTab;
+    if (audioHoverTab && audioHoverTab !== nextSelectedAudioTab) {
+      scheduler.cancelTimer("audio-hint-enter");
+      audioHoverTab.classList.remove("safari-v8-audio-hint-active");
+    }
+    clearReloadStopSync();
+    syncReloadButtonMode(nextSelectedAudioTab);
+
     if (noScrollLayoutEnabled()) {
       cancelContentHandoff();
       const opening = newTabAdapter.geometry;
@@ -2557,6 +3059,7 @@
 
   function reconcileOpenedTab(openedTab) {
     if (!validTabOwner(openedTab)) return;
+    reconcileAudioControl(openedTab);
     updateNoScrollLayout();
     updateSafariDisplayLabel(openedTab);
     updateAllSafariDisplayLabels();
@@ -2679,6 +3182,7 @@
 
   function onTabClose(event) {
     if (lifecycle.disposed) return;
+    clearAudioPolicy(event.target, { immediate: true });
     cancelIconLabelReveal(event.target);
     // Retire the opening transaction before close callbacks can reuse its
     // partial row allocation. A stale RAF must not finish a closing tab.
@@ -2695,6 +3199,7 @@
       hideCleanGlyph();
       setVisible(false);
     }
+    syncAddressAudioReservation();
     // TabClose precedes the native closing flag on some Firefox versions.
     // Defer allocation to the event's completed native state, not a timer.
     scheduler.scheduleMicrotask(() => {
@@ -2706,7 +3211,8 @@
     });
   }
 
-  const layoutEvents = ["TabClose", "TabMove", "TabPinned", "TabUnpinned"];
+  const layoutEvents = ["TabClose", "TabMove"];
+  const audioStructureEvents = ["TabPinned", "TabUnpinned"];
 
   urlbar.classList.add("safari-v8-moving");
   ownEvent(tabs, "pointerdown", onTabPointerDown, true);
@@ -2716,6 +3222,9 @@
   ownEvent(tabs, "TabOpen", onTabOpen);
   ownEvent(tabs, "TabClose", onTabClose);
   layoutEvents.forEach(name => ownEvent(tabs, name, settle));
+  audioStructureEvents.forEach(name =>
+    ownEvent(tabs, name, onAudioStructureChanged)
+  );
   ownEvent(document, "focusin", onFocusIn, true);
   ownEvent(document, "focusout", onFocusOut, true);
   ownEvent(window, "blur", onWindowDeactivate, true);
@@ -2723,6 +3232,10 @@
   ownEvent(window, "deactivate", onWindowDeactivate, true);
   ownEvent(window, "activate", onWindowActivate, true);
   ownEvent(document, "pointermove", onPointerMove, true);
+  ownEvent(document.documentElement, "mouseleave", () => {
+    lastPointer = null;
+    if (audioHoverTab) setAudioHoverTab(null);
+  });
   ownEvent(window, "keydown", onKeyDown, true);
   ownEvent(window, "resize", settle);
   ownEvent(closeButton, "pointerdown", blockClosePress, true);
@@ -2751,8 +3264,46 @@
   ownEvent(input, "select", updateGlyph, true);
   ownEvent(input, "focus", updateGlyph, true);
 
+  function onAudioStateModified(event) {
+    const tab = event.target;
+    if (!tab?.matches?.(".tabbrowser-tab")) return;
+
+    const changed = event.detail?.changed;
+    const busyChanged = !Array.isArray(changed) || changed.includes("busy");
+    if (busyChanged && tab === selectedTab()) {
+      clearReloadStopSync();
+      syncReloadButtonMode(tab);
+      if (reloadHover) positionReloadButton();
+    }
+
+    if (Array.isArray(changed) &&
+        !changed.some(name => AUDIO_STATE_ATTRIBUTES.includes(name) ||
+          name === "activemedia-blocked" ||
+          (name === "busy" && tab.classList.contains("safari-v8-audio-tab")))) {
+      return;
+    }
+
+    const layoutChanged = reconcileAudioControl(tab);
+    if (layoutChanged && noScrollLayoutEnabled()) {
+      updateNoScrollLayout();
+    }
+    if (audioHoverTab === tab &&
+        tab.classList.contains("safari-v8-audio-hint-active")) {
+      hideClose();
+    } else if (closeHover) {
+      positionCloseButton();
+    }
+    if (reloadHover) positionReloadButton();
+  }
+
+  function onAudioStructureChanged(event) {
+    reconcileAudioControl(event.target);
+    settle();
+  }
+
   ownEvent(tabs, "TabAttrModified", updateGlyph);
   ownEvent(tabs, "TabAttrModified", onSafariTabAttrModified);
+  ownEvent(tabs, "TabAttrModified", onAudioStateModified);
 
   /*
    * ATBC publishes effective browser-chrome colours on Firefox's window/theme
@@ -2805,13 +3356,18 @@
     tabs.style.removeProperty("--safari-v8-edit-width");
     tabs.style.removeProperty("--safari-v8-row-offset");
     for (const tab of gBrowser.tabs) {
-      tab.classList.remove("safari-v8-icon-only");
+      tab.classList.remove("safari-v8-icon-only", "safari-v8-reload-visible");
+      clearAudioPolicy(tab, { immediate: true });
       tab.style.removeProperty("--safari-v8-pill-start");
       tab.style.removeProperty("--safari-v8-pill-end");
       tab.style.removeProperty("--safari-v8-tab-width");
       tab.style.removeProperty("--safari-v8-tab-grow");
       tab.style.removeProperty("--safari-v8-content-center");
     }
+    for (const tab of [...audioTimers.keys()]) clearAudioTimer(tab);
+    for (const owner of [...audioBoundOwners]) bindAudioOwner(owner, false);
+    setAudioHoverTab(null);
+    clearAudioHintExit();
     hideCleanGlyph();
     retireAddressPresentation();
     clearControlOwner();
@@ -2823,7 +3379,7 @@
     urlbar.classList.remove(
       "safari-v8-moving", "safari-v8-visible",
       "safari-v8-exact-close-hover", "safari-v8-newtab-enter",
-      "safari-v8-focus-ring-settled"
+      "safari-v8-focus-ring-settled", "safari-v8-address-audio"
     );
     [
       "--safari-v8-left",
@@ -2859,6 +3415,7 @@
   document.documentElement.classList.add(
     "safari-v8-no-scroll", "safari-v8-initial-layout"
   );
+  reconcileAudioControls();
   updateNoScrollLayout();
   updateAllSafariDisplayLabels();
   void tabs.getBoundingClientRect();

@@ -67,6 +67,7 @@ Safari Compact is currently only tested on Firefox on macOS 27 Golden Gate.
 | `browser.newtabpage.activity-stream.nova.enabled` | `false` |
 | `userChromeJS.enabled` | `true` |
 | `gwt.oneliner` | `true` |
+| `browser.tabs.delayHidingAudioPlayingIconMS` | `0` |
 
 > [!WARNING]
 > `safariCompact.uc.js` runs with privileged access to Firefox. A comprehensive security review of the project found no vulnerabilities in the code provided here, but did not cover fx-autoconfig or other external loaders. Review privileged scripts before installing them and only use files from sources you trust.
