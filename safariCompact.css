@@ -2983,15 +2983,13 @@
   mask-image: none !important;
 }
 
-/* Center inactive labelled content where spare space permits.
- * Keep flex allocation, text budget and hover geometry unchanged.
- * Relative left remains independent of reveal-animation translate.
+/* Center labelled tab content inside the visible pill where spare space permits.
+ * Relative left stays independent of reveal-animation translate.
  */
 :root.safari-v8-no-scroll #tabbrowser-tabs[orient="horizontal"]
   #tabbrowser-arrowscrollbox
   .tabbrowser-tab:not(
-    [pinned], [selected], [visuallyselected],
-    .safari-v8-address, .safari-v8-icon-only
+    [pinned], .safari-v8-address, .safari-v8-icon-only
   ) > .tab-stack > .tab-content
   > :is(.tab-icon-stack, .tab-label-container) {
   position: relative !important;

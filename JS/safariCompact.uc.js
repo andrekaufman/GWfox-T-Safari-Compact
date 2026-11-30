@@ -1031,8 +1031,7 @@
      */
     const updates = tabGeometry.map(metric => {
       let correction = 0;
-      if (tabGeometry.length > 4 && metric.tab !== active &&
-          !metric.iconOnly && metric.content && metric.icon &&
+      if (!metric.iconOnly && metric.content && metric.icon &&
           metric.labelContainer) {
         const style = getComputedStyle(metric.content);
         const leading = pixels(style.paddingLeft);
@@ -1043,10 +1042,10 @@
           0,
           metric.content.clientWidth - leading - trailing - groupWidth
         );
-        correction = -Math.min(
-          Math.max(0, (leading - trailing) / 2),
-          freeSpace / 2
-        );
+        const desired =
+          (metric.startInset - metric.endInset - (leading - trailing)) / 2;
+        const maxShift = freeSpace / 2;
+        correction = Math.max(-maxShift, Math.min(maxShift, desired));
       }
       return {tab: metric.tab, correction};
     });
