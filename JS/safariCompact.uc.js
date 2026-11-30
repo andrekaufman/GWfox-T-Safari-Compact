@@ -330,11 +330,13 @@
     return tab && !tab.hidden && !tab.closing ? tab : null;
   }
 
+  const BLANK_TAB_SPECS = new Set(["about:newtab", "about:home", "about:blank"]);
+
   function safariDisplayLabel(tab) {
     if (!tab) return "";
 
     const spec = tab.linkedBrowser?.currentURI?.spec || "";
-    if (spec === "about:newtab" || spec === "about:home" || spec === "about:blank") {
+    if (BLANK_TAB_SPECS.has(spec)) {
       return tab.label || "Ny flik";
     }
 
@@ -1193,6 +1195,129 @@
     );
   }
 
+  const tabLoadStates = new Map();
+
+  function isCurrentLoad(tab, state, phase = null) {
+    return !lifecycle.disposed && tab?.isConnected &&
+      tabLoadStates.get(tab) === state && (!phase || state.phase === phase);
+  }
+
+  function clearTabLoad(tab) {
+    const state = tabLoadStates.get(tab);
+    if (state) {
+      state.cancel?.();
+      tabLoadStates.delete(tab);
+    }
+    tab?.removeAttribute?.("data-safari-v8-load");
+    tab?.style?.removeProperty("--safari-v8-load-progress");
+  }
+
+  function publishTabLoad(tab, phase, progress) {
+    if (!tab?.isConnected) return;
+    tab.setAttribute("data-safari-v8-load", phase);
+    setStyleProperty(tab, "--safari-v8-load-progress", progress.toFixed(4));
+  }
+
+  function startTabLoad(tab) {
+    if (lifecycle.disposed || !tab?.isConnected || tab.pinned || tab.closing) return;
+    tabLoadStates.get(tab)?.cancel?.();
+
+    // Start wide enough to peek past the 15px bottom-left pill corner immediately.
+    const initial = clamp(24 / (tab.getBoundingClientRect().width || 240), 0.10, 0.20);
+    const state = { phase: "starting", initial, progress: 0, cancel: null };
+    tabLoadStates.set(tab, state);
+    publishTabLoad(tab, "starting", 0);
+
+    const frame = requestAnimationFrame(() => {
+      if (!isCurrentLoad(tab, state, "starting")) return;
+      state.phase = "loading";
+      state.progress = Math.max(state.progress, state.initial);
+      publishTabLoad(tab, "loading", state.progress);
+      // Streaming responses often omit maxTotal; nudge asymptotically toward
+      // 85% so the bar stays alive while waiting for the server.
+      const interval = setInterval(() => {
+        if (!isCurrentLoad(tab, state, "loading")) {
+          clearInterval(interval);
+          return;
+        }
+        state.progress += (0.85 - state.progress) * 0.12;
+        publishTabLoad(tab, "loading", state.progress);
+      }, 350);
+      state.cancel = () => clearInterval(interval);
+    });
+    state.cancel = () => cancelAnimationFrame(frame);
+  }
+
+  function updateTabLoadProgress(tab, ratio) {
+    const state = tabLoadStates.get(tab);
+    if (!state || state.phase === "finishing" || state.phase === "cancelling") return;
+    const target = state.initial + clamp(ratio, 0, 1) * (0.92 - state.initial);
+    if (target <= state.progress) return;
+    state.progress = target;
+    if (state.phase === "loading") publishTabLoad(tab, "loading", state.progress);
+  }
+
+  function finishTabLoad(tab, { cancelled = false } = {}) {
+    const state = tabLoadStates.get(tab);
+    if (!state || state.phase === "finishing" || state.phase === "cancelling") return;
+    state.cancel?.();
+    state.cancel = null;
+
+    if (state.phase === "starting") {
+      if (cancelled) {
+        clearTabLoad(tab);
+        return;
+      }
+      // Cached/fast loads can finish before the first paint; step one frame so
+      // the bar still sweeps smoothly to 100% before fading out.
+      state.phase = "loading";
+      publishTabLoad(tab, "loading", state.initial);
+      const frame = requestAnimationFrame(() => {
+        if (isCurrentLoad(tab, state, "loading")) finishTabLoad(tab);
+      });
+      state.cancel = () => cancelAnimationFrame(frame);
+      return;
+    }
+
+    state.phase = cancelled ? "cancelling" : "finishing";
+    publishTabLoad(tab, state.phase, cancelled ? state.progress : 1);
+    const timer = setTimeout(() => {
+      if (tabLoadStates.get(tab) === state) clearTabLoad(tab);
+    }, cancelled ? 170 : 360);
+    state.cancel = () => clearTimeout(timer);
+  }
+
+  const loadProgressListener = {
+    onStateChange(browser, webProgress, request, stateFlags, status) {
+      if (lifecycle.disposed || !webProgress?.isTopLevel) return;
+      const tab = gBrowser.getTabForBrowser(browser);
+      if (!tab || tab.pinned || tab.closing) return;
+
+      const {
+        STATE_START, STATE_STOP, STATE_IS_NETWORK, STATE_IS_DOCUMENT
+      } = Ci.nsIWebProgressListener;
+
+      if ((stateFlags & STATE_START) &&
+          (stateFlags & (STATE_IS_NETWORK | STATE_IS_DOCUMENT))) {
+        if (BLANK_TAB_SPECS.has(request?.URI?.spec || "")) return;
+        const phase = tabLoadStates.get(tab)?.phase;
+        if (phase !== "starting" && phase !== "loading") startTabLoad(tab);
+      } else if ((stateFlags & STATE_STOP) && (stateFlags & STATE_IS_NETWORK)) {
+        finishTabLoad(tab, { cancelled: status === Cr.NS_BINDING_ABORTED });
+      }
+    },
+
+    onProgressChange(browser, webProgress, request, curSelf, maxSelf, curTotal, maxTotal) {
+      if (lifecycle.disposed || !webProgress?.isTopLevel) return;
+      const tab = gBrowser.getTabForBrowser(browser);
+      if (!tab || !tabLoadStates.has(tab)) return;
+      const ratio = maxTotal > 0
+        ? curTotal / maxTotal
+        : (maxSelf > 0 ? curSelf / maxSelf : -1);
+      if (ratio >= 0) updateTabLoadProgress(tab, ratio);
+    }
+  };
+
   function setReloadStopState(stopping) {
     const label = stopping ? reloadLabels.stop : reloadLabels.reload;
     setClassState(reloadButton, "safari-v8-stop", stopping);
@@ -1671,8 +1796,7 @@
     "chrome://global/skin/icons/search-glass.svg";
 
   function isBlankNewTab(tab = selectedTab()) {
-    const spec = tab?.linkedBrowser?.currentURI?.spec || "";
-    return spec === "about:newtab" || spec === "about:home" || spec === "about:blank";
+    return BLANK_TAB_SPECS.has(tab?.linkedBrowser?.currentURI?.spec || "");
   }
 
   const allowedGlyphSchemes = new Set([
@@ -2781,6 +2905,7 @@
     if (reloadButton.classList.contains("safari-v8-stop") || isTabLoading(tab)) {
       clearReloadStopSync();
       setReloadStopState(false);
+      finishTabLoad(tab, { cancelled: true });
       if (typeof tab.linkedBrowser?.stop === "function") {
         tab.linkedBrowser.stop();
       } else {
@@ -2794,6 +2919,7 @@
     // reload aborts or completes before [busy] toggles.
     reloadPendingStop = true;
     setReloadStopState(true);
+    startTabLoad(tab);
     if (typeof gBrowser.reloadTab === "function") {
       gBrowser.reloadTab(tab);
     } else {
@@ -2802,6 +2928,7 @@
     scheduler.scheduleTimer("reload-stop-sync", () => {
       reloadPendingStop = false;
       syncReloadButtonMode(tab);
+      if (!isTabLoading(tab)) finishTabLoad(tab, { cancelled: true });
       if (reloadHover) positionReloadButton();
     }, 250);
   }
@@ -3182,6 +3309,7 @@
 
   function onTabClose(event) {
     if (lifecycle.disposed) return;
+    clearTabLoad(event.target);
     clearAudioPolicy(event.target, { immediate: true });
     cancelIconLabelReveal(event.target);
     // Retire the opening transaction before close callbacks can reuse its
@@ -3270,10 +3398,15 @@
 
     const changed = event.detail?.changed;
     const busyChanged = !Array.isArray(changed) || changed.includes("busy");
-    if (busyChanged && tab === selectedTab()) {
-      clearReloadStopSync();
-      syncReloadButtonMode(tab);
-      if (reloadHover) positionReloadButton();
+    if (busyChanged) {
+      if (!isTabLoading(tab) && tabLoadStates.get(tab)?.phase === "loading") {
+        finishTabLoad(tab);
+      }
+      if (tab === selectedTab()) {
+        clearReloadStopSync();
+        syncReloadButtonMode(tab);
+        if (reloadHover) positionReloadButton();
+      }
     }
 
     if (Array.isArray(changed) &&
@@ -3304,6 +3437,8 @@
   ownEvent(tabs, "TabAttrModified", updateGlyph);
   ownEvent(tabs, "TabAttrModified", onSafariTabAttrModified);
   ownEvent(tabs, "TabAttrModified", onAudioStateModified);
+  gBrowser.addTabsProgressListener(loadProgressListener);
+  own(() => gBrowser.removeTabsProgressListener(loadProgressListener));
 
   /*
    * ATBC publishes effective browser-chrome colours on Firefox's window/theme
@@ -3364,6 +3499,7 @@
       tab.style.removeProperty("--safari-v8-tab-grow");
       tab.style.removeProperty("--safari-v8-content-center");
     }
+    for (const tab of [...tabLoadStates.keys()]) clearTabLoad(tab);
     for (const tab of [...audioTimers.keys()]) clearAudioTimer(tab);
     for (const owner of [...audioBoundOwners]) bindAudioOwner(owner, false);
     setAudioHoverTab(null);
@@ -3416,6 +3552,9 @@
     "safari-v8-no-scroll", "safari-v8-initial-layout"
   );
   reconcileAudioControls();
+  for (const tab of gBrowser.tabs) {
+    if (isTabLoading(tab) && !isBlankNewTab(tab)) startTabLoad(tab);
+  }
   updateNoScrollLayout();
   updateAllSafariDisplayLabels();
   void tabs.getBoundingClientRect();

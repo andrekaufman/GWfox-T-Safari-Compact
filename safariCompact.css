@@ -657,13 +657,7 @@
 }
 
 
-/*
- * One stable 16 px glyph slot.
- *
- * A completed tab shows its favicon. During navigation the old favicon
- * is hidden and replaced by a small controlled spinner. This avoids
- * both stale favicons and Firefox's repeating-dot loading artwork.
- */
+/* One stable 16 px favicon slot; Firefox's native loading dots stay hidden. */
 #tabbrowser-tabs[orient="horizontal"]
   .tabbrowser-tab:not([pinned])
   .tab-icon-stack {
@@ -687,10 +681,11 @@
 }
 
 /*
- * Completed navigation: show exactly one favicon.
+ * Keep the tab favicon visible during navigation, matching Safari (progress is
+ * communicated by the bottom loading bar rather than replacing the favicon).
  */
 #tabbrowser-tabs[orient="horizontal"]
-  .tabbrowser-tab:not([pinned], [busy])
+  .tabbrowser-tab:not([pinned])
   .tab-icon-image {
   display: block !important;
   visibility: visible !important;
@@ -714,17 +709,6 @@
   scale: 1 !important;
 
   transition: none !important;
-}
-
-/*
- * Busy navigation: never expose the source page's stale favicon.
- */
-#tabbrowser-tabs[orient="horizontal"]
-  .tabbrowser-tab[busy]:not([pinned])
-  .tab-icon-image {
-  display: none !important;
-  visibility: hidden !important;
-  opacity: 0 !important;
 }
 
 /*
@@ -771,85 +755,6 @@
 
   pointer-events: none !important;
   transition: none !important;
-}
-
-
-/*
- * Apple-like activity indicator:
- * eight separate rounded spokes with progressively reduced opacity.
- *
- * The entire indicator advances in eight discrete steps rather than
- * rotating continuously like a CSS border spinner.
- */
-#tabbrowser-tabs[orient="horizontal"]
-  .tabbrowser-tab[busy]:not([pinned])
-  .tab-icon-stack::before {
-  content: "" !important;
-
-  display: block !important;
-  box-sizing: border-box !important;
-
-  position: static !important;
-  grid-area: 1 / 1 !important;
-
-  width: 16px !important;
-  min-width: 16px !important;
-  max-width: 16px !important;
-
-  height: 16px !important;
-  min-height: 16px !important;
-  max-height: 16px !important;
-
-  margin: 0 !important;
-  padding: 0 !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-
-  background-color: transparent !important;
-
-  background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cg fill='%231c1c1e'%3E%3Crect x='7.25' y='0.6' width='1.5' height='4' rx='.75' opacity='1'/%3E%3Crect x='7.25' y='0.6' width='1.5' height='4' rx='.75' opacity='.86' transform='rotate(45 8 8)'/%3E%3Crect x='7.25' y='0.6' width='1.5' height='4' rx='.75' opacity='.72' transform='rotate(90 8 8)'/%3E%3Crect x='7.25' y='0.6' width='1.5' height='4' rx='.75' opacity='.58' transform='rotate(135 8 8)'/%3E%3Crect x='7.25' y='0.6' width='1.5' height='4' rx='.75' opacity='.44' transform='rotate(180 8 8)'/%3E%3Crect x='7.25' y='0.6' width='1.5' height='4' rx='.75' opacity='.34' transform='rotate(225 8 8)'/%3E%3Crect x='7.25' y='0.6' width='1.5' height='4' rx='.75' opacity='.24' transform='rotate(270 8 8)'/%3E%3Crect x='7.25' y='0.6' width='1.5' height='4' rx='.75' opacity='.16' transform='rotate(315 8 8)'/%3E%3C/g%3E%3C/svg%3E")
-    !important;
-
-  background-repeat: no-repeat !important;
-  background-position: center !important;
-  background-size: 16px 16px !important;
-
-  opacity: .82 !important;
-
-  transform-origin: center !important;
-
-  animation:
-    safari-v8-eight-spoke-spin
-    800ms
-    steps(8, end)
-    infinite
-    !important;
-
-  pointer-events: none !important;
-}
-
-@media (prefers-color-scheme: dark) {
-  #tabbrowser-tabs[orient="horizontal"]
-    .tabbrowser-tab[busy]:not([pinned])
-    .tab-icon-stack::before {
-    filter: invert(1) !important;
-    opacity: .72 !important;
-  }
-}
-
-@keyframes safari-v8-eight-spoke-spin {
-  to {
-    rotate: 1turn;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  #tabbrowser-tabs[orient="horizontal"]
-    .tabbrowser-tab[busy]:not([pinned])
-    .tab-icon-stack::before {
-    animation: none !important;
-  }
 }
 
 
@@ -1125,19 +1030,16 @@
     !important;
 }
 
-/* Crossfade only when the measured close rectangle overlaps the glyph. */
+/* Crossfade only when the measured close rectangle overlaps the favicon. */
 #tabbrowser-tabs[orient="horizontal"]
   .tabbrowser-tab:not([pinned])
-  :is(.tab-icon-image, .tab-icon-stack::before) {
+  .tab-icon-image {
   transition: opacity 80ms ease-out !important;
 }
 
 #tabbrowser-tabs[orient="horizontal"]
   .tabbrowser-tab.safari-v8-close-over-icon
-  .tab-icon-image,
-#tabbrowser-tabs[orient="horizontal"]
-  .tabbrowser-tab.safari-v8-close-over-icon
-  .tab-icon-stack::before {
+  .tab-icon-image {
   visibility: visible !important;
   opacity: 0 !important;
 }
@@ -1535,7 +1437,6 @@
 #tabbrowser-tabs[orient="horizontal"]
   .tabbrowser-tab:not(
     [pinned],
-    [busy],
     [selected],
     [visuallyselected],
     .safari-v8-address
@@ -3314,11 +3215,66 @@
   }
 }
 
+/* ===== SAFARI TAB LOADING BAR =====
+ * Paint inside the active tab's rounded .tab-background so overflow: hidden
+ * clips both ends to the pill curve without clipping outer box-shadows.
+ */
+#tabbrowser-tabs[orient="horizontal"] #tabbrowser-arrowscrollbox
+  .tabbrowser-tab[data-safari-v8-load]:is([selected], [visuallyselected]):not(
+    [pinned], .safari-v8-address
+  ) {
+  :root.safari-v8-no-scroll & {
+    > .tab-stack > .tab-background {
+      position: relative !important;
+      overflow: hidden !important;
+
+      &::after {
+        content: "" !important;
+        position: absolute !important;
+        inset-inline: 0 !important;
+        inset-block-end: 0 !important;
+        height: 2px !important;
+        background-color: light-dark(rgb(0, 143, 247), rgb(0, 152, 255)) !important;
+        transform-origin: left center !important;
+        transform: scaleX(var(--safari-v8-load-progress, 0)) !important;
+        opacity: 1 !important;
+        pointer-events: none !important;
+        transition: transform 220ms cubic-bezier(.22, 1, .36, 1) !important;
+      }
+
+      &:dir(rtl)::after {
+        transform-origin: right center !important;
+      }
+    }
+
+    &[data-safari-v8-load="starting"] > .tab-stack > .tab-background::after {
+      transition: none !important;
+    }
+
+    &[data-safari-v8-load="finishing"] > .tab-stack > .tab-background::after {
+      opacity: 0 !important;
+      transition:
+        transform 160ms ease-out,
+        opacity 200ms ease-out 140ms !important;
+    }
+
+    &[data-safari-v8-load="cancelling"] > .tab-stack > .tab-background::after {
+      opacity: 0 !important;
+      transition: opacity 150ms ease-out !important;
+    }
+  }
+
+  :root.safari-v8-no-scroll:-moz-window-inactive & > .tab-stack > .tab-background::after {
+    background-color: light-dark(rgba(142, 142, 147, .6), rgba(255, 255, 255, .32)) !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root.safari-v8-no-scroll #tabbrowser-tabs[orient="horizontal"] {
     .tabbrowser-tab[data-safari-v8-audio] > .tab-stack > .tab-content::after,
     #tabbrowser-arrowscrollbox .tabbrowser-tab.safari-v8-audio-tab > .tab-stack > .tab-content::before,
-    #tabbrowser-arrowscrollbox .tabbrowser-tab.safari-v8-audio-tab > .tab-stack > .tab-content > :is(.tab-icon-stack, .tab-label-container) {
+    #tabbrowser-arrowscrollbox .tabbrowser-tab.safari-v8-audio-tab > .tab-stack > .tab-content > :is(.tab-icon-stack, .tab-label-container),
+    #tabbrowser-arrowscrollbox .tabbrowser-tab[data-safari-v8-load] > .tab-stack > .tab-background::after {
       animation: none !important;
       transition: none !important;
     }
