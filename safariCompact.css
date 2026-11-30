@@ -2917,7 +2917,7 @@
 :root.safari-v8-no-scroll:not(:-moz-window-inactive)
   #tabbrowser-tabs[orient="horizontal"]
   .tabbrowser-tab:is([selected], [visuallyselected]):not([pinned])
-  .tab-label[data-safari-display-label="Ny flik"]::after {
+  .tab-label[data-safari-empty-tab]::after {
   color: light-dark(rgb(72, 72, 74), rgb(218, 218, 220)) !important;
 }
 

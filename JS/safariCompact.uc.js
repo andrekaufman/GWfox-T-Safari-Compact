@@ -156,15 +156,11 @@
   closeButton.id = "safari-v8-exact-close";
   closeButton.type = "button";
   closeButton.tabIndex = -1;
-  closeButton.title = "Stäng flik";
-  closeButton.setAttribute("aria-label", "Stäng flik");
 
   const reloadButton = ownNode(document.createElement("button"));
   reloadButton.id = "safari-v8-tab-reload";
   reloadButton.type = "button";
   reloadButton.tabIndex = -1;
-  reloadButton.title = "Ladda om sida";
-  reloadButton.setAttribute("aria-label", "Ladda om sida");
 
   const shelfProbe = ownNode(document.createElement("div"));
   shelfProbe.id = "safari-v8-shelf-geometry-probe";
@@ -331,13 +327,14 @@
   }
 
   const BLANK_TAB_SPECS = new Set(["about:newtab", "about:home", "about:blank"]);
+  let emptyTabTitle = "";
 
   function safariDisplayLabel(tab) {
     if (!tab) return "";
 
     const spec = tab.linkedBrowser?.currentURI?.spec || "";
     if (BLANK_TAB_SPECS.has(spec)) {
-      return tab.label || "Ny flik";
+      return tab.label || emptyTabTitle;
     }
 
     try {
@@ -363,6 +360,11 @@
     if (!tab || tab.hidden || tab.closing) return;
     const label = tab.querySelector(".tab-label");
     if (!label) return;
+
+    const empty = isBlankNewTab(tab);
+    if (label.hasAttribute("data-safari-empty-tab") !== empty) {
+      label.toggleAttribute("data-safari-empty-tab", empty);
+    }
 
     const displayLabel = compactSafariDisplayLabel(
       tab,
@@ -1122,7 +1124,10 @@
   const audioBoundOwners = new Set();
   const audioTimers = new Map();
   const audioHints = { mute: "", unmute: "" };
-  const reloadLabels = { reload: reloadButton.title, stop: "Stopp" };
+  const reloadLabels = {
+    reload: document.getElementById("reload-button")?.getAttribute("label") || "",
+    stop: document.getElementById("stop-button")?.getAttribute("label") || ""
+  };
   let previousSelectedAudioTab = selectedTab();
   let audioHoverTab = null;
   let audioHintExitingTab = null;
@@ -1140,14 +1145,16 @@
       lastPointer.y >= rect.top && lastPointer.y <= rect.bottom;
   }
 
-  // Pull localized labels from Firefox's own Fluent bundles so the inline
-  // audio prompt and stop/reload button match the browser language automatically.
+  // Pull localized labels from Firefox's own Fluent bundles so tooltips,
+  // empty-tab fallbacks, and inline audio prompts work in every language.
   document.l10n?.formatMessages([
     { id: "tabbrowser-mute-tab-audio-aria-label" },
     { id: "tabbrowser-unmute-tab-audio-aria-label" },
     { id: "toolbar-button-reload-2" },
-    { id: "toolbar-button-stop-2" }
-  ]).then(([mute, unmute, reload, stop]) => {
+    { id: "toolbar-button-stop-2" },
+    { id: "tabbrowser-close-tabs-button", args: { tabCount: 1 } },
+    { id: "tabbrowser-empty-tab-title" }
+  ]).then(([mute, unmute, reload, stop, close, emptyTab]) => {
     if (lifecycle.disposed) return;
     const attrValue = (msg, name) =>
       msg?.attributes?.find(attr => attr.name === name)?.value || "";
@@ -1155,6 +1162,15 @@
     audioHints.unmute = attrValue(unmute, "aria-label");
     reloadLabels.reload = attrValue(reload, "label") || reloadLabels.reload;
     reloadLabels.stop = attrValue(stop, "label") || reloadLabels.stop;
+    const closeLabel = attrValue(close, "tooltiptext");
+    if (closeLabel) {
+      closeButton.title = closeLabel;
+      closeButton.setAttribute("aria-label", closeLabel);
+    }
+    if (emptyTab?.value) {
+      emptyTabTitle = emptyTab.value;
+      updateAllSafariDisplayLabels();
+    }
     syncReloadButtonMode();
     for (const tab of gBrowser.tabs) {
       if (tab.classList.contains("safari-v8-audio-tab")) syncAudioHint(tab);
@@ -3492,6 +3508,7 @@
     tabs.style.removeProperty("--safari-v8-row-offset");
     for (const tab of gBrowser.tabs) {
       tab.classList.remove("safari-v8-icon-only", "safari-v8-reload-visible");
+      tab.querySelector(".tab-label")?.removeAttribute("data-safari-empty-tab");
       clearAudioPolicy(tab, { immediate: true });
       tab.style.removeProperty("--safari-v8-pill-start");
       tab.style.removeProperty("--safari-v8-pill-end");
