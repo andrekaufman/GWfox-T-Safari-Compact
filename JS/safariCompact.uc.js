@@ -68,7 +68,6 @@
   const scheduler = (() => {
     const frames = new Map();
     const timers = new Map();
-    const oneShotTimers = new Set();
 
     function cancelFrame(name) {
       const handle = frames.get(name);
@@ -110,18 +109,6 @@
       return handle;
     }
 
-    function scheduleOneShotTimer(callback, delay) {
-      const generation = lifecycle.generation;
-      const handle = setTimeout(() => {
-        oneShotTimers.delete(handle);
-        if (!lifecycle.disposed && generation === lifecycle.generation) {
-          callback();
-        }
-      }, delay);
-      oneShotTimers.add(handle);
-      return handle;
-    }
-
     function scheduleMicrotask(callback) {
       const generation = lifecycle.generation;
       queueMicrotask(() => {
@@ -135,10 +122,8 @@
       lifecycle.generation += 1;
       for (const handle of frames.values()) cancelAnimationFrame(handle);
       for (const handle of timers.values()) clearTimeout(handle);
-      for (const handle of oneShotTimers) clearTimeout(handle);
       frames.clear();
       timers.clear();
-      oneShotTimers.clear();
     }
 
     return {
@@ -146,7 +131,6 @@
       scheduleFrame,
       cancelTimer,
       scheduleTimer,
-      scheduleOneShotTimer,
       scheduleMicrotask,
       invalidate
     };
@@ -223,29 +207,25 @@
         tab === state.tab;
     }
 
-    function setGeometry(geometry) {
-      state.geometry = geometry;
+    function resetOpeningState() {
+      state.opening = false;
+      state.tab = null;
+      state.geometry = null;
+      clearOpeningContentOcclusion();
+      document.documentElement.classList.remove("safari-v8-opening-clock");
     }
 
     function cancel(tab = null) {
       if (tab && tab !== state.tab) return false;
       scheduler.cancelFrame("opening-geometry");
       state.identity += 1;
-      state.opening = false;
-      state.tab = null;
-      state.geometry = null;
-      clearOpeningContentOcclusion();
-      document.documentElement.classList.remove("safari-v8-opening-clock");
+      resetOpeningState();
       return true;
     }
 
     function complete(tab, identity) {
       if (!owns(tab, identity)) return false;
-      state.opening = false;
-      state.tab = null;
-      state.geometry = null;
-      clearOpeningContentOcclusion();
-      document.documentElement.classList.remove("safari-v8-opening-clock");
+      resetOpeningState();
       return true;
     }
 
@@ -302,7 +282,6 @@
       markRestoreCommand,
       owns,
       replenish,
-      setGeometry,
       get geometry() {
         return state.geometry;
       },
@@ -319,7 +298,6 @@
   })();
   let addressOwner = null;
   let shelfProbeAnimationToken = 0;
-  const safetyGap = 10;
 
   function selectedTab() {
     const tab = gBrowser.selectedTab;
@@ -351,11 +329,6 @@
     return `${text.slice(0, limit - 1)}…`;
   }
 
-  function compactSafariDisplayLabel(tab, fullLabel) {
-    tab.classList.remove("safari-v8-compact-tab");
-    return boundedDisplayMetadata(fullLabel);
-  }
-
   function updateSafariDisplayLabel(tab) {
     if (!tab || tab.hidden || tab.closing) return;
     const label = tab.querySelector(".tab-label");
@@ -366,10 +339,7 @@
       label.toggleAttribute("data-safari-empty-tab", empty);
     }
 
-    const displayLabel = compactSafariDisplayLabel(
-      tab,
-      safariDisplayLabel(tab)
-    );
+    const displayLabel = boundedDisplayMetadata(safariDisplayLabel(tab));
 
     if (
       label.getAttribute("data-safari-display-label") !== displayLabel
@@ -505,10 +475,7 @@
     if (tabCloseTarget === tab) {
       return;
     }
-    tabCloseTarget?.classList.remove(
-      "safari-v8-close-over-icon",
-      "safari-v8-close-owner"
-    );
+    tabCloseTarget?.classList.remove("safari-v8-close-owner");
     tabCloseTarget = tab;
   }
 
@@ -524,15 +491,8 @@
     closeButton.classList.remove("visible");
     urlbar.classList.remove("safari-v8-exact-close-hover");
     glyphSlot.classList.remove("safari-v8-close-mask");
-    tabCloseTarget?.classList.remove(
-      "safari-v8-close-over-icon",
-      "safari-v8-close-owner"
-    );
+    tabCloseTarget?.classList.remove("safari-v8-close-owner");
 
-    /*
-     * The clean glyph is a separate root-level copy. Restore it only after
-     * the close-hover state and its mask have been removed.
-     */
     if (visible) {
       updateGlyph();
     }
@@ -562,6 +522,12 @@
     return true;
   }
 
+  const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  function prefersReducedMotion() {
+    return reducedMotionQuery.matches;
+  }
+
   let contentHandoffAnimations = [];
 
   function cancelContentHandoff() {
@@ -574,7 +540,7 @@
   }) {
     if (!element || !Number.isFinite(deltaX) ||
         Math.abs(deltaX) < 0.5 ||
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        prefersReducedMotion()) {
       return;
     }
     const animation = element.animate(
@@ -654,9 +620,7 @@
     const closing = !newTabAdapter.opening && [...gBrowser.tabs].some(tab =>
       tab.closing || tab.classList.contains("safari-v8-retiring")
     );
-    const reduceMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)"
-    ).matches;
+    const reduceMotion = prefersReducedMotion();
 
     const tabMetrics = includeTabs
       ? ordinaryTabs.map(tab => {
@@ -826,7 +790,7 @@
     if (!visible || opening?.tab !== selectedTab() ||
         opening.stationaryRight == null ||
         !opening.contentOrigins ||
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        prefersReducedMotion()) {
       clearOpeningContentSlide();
       return;
     }
@@ -883,15 +847,8 @@
         if (rect.width <= 0 || end <= start) continue;
         retained.add(content);
         content.classList.add("safari-v8-opening-occluded");
-        for (const [name, value] of [
-          ["--safari-v8-occlusion-start", start],
-          ["--safari-v8-occlusion-end", end]
-        ]) {
-          const next = `${value.toFixed(3)}px`;
-          if (content.style.getPropertyValue(name) !== next) {
-            content.style.setProperty(name, next);
-          }
-        }
+        setPixelProperty(content, "--safari-v8-occlusion-start", start);
+        setPixelProperty(content, "--safari-v8-occlusion-end", end);
       }
     }
     for (const content of openingContentMasks) {
@@ -1058,7 +1015,7 @@
     return Math.max(-maxShift, Math.min(maxShift, desired));
   }
 
-  function centerInactiveTabContent(tabGeometry, active) {
+  function centerInactiveTabContent(tabGeometry) {
     /*
      * The icon-only class commit changes intrinsic content widths. This is a
      * documented endpoint flush: read every correction first, then publish.
@@ -1541,7 +1498,7 @@
 
     const fadeOut = !immediate && wasAudio && !tab.closing && !tab.pinned &&
       tab.hasAttribute("data-safari-v8-audio") &&
-      !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      !prefersReducedMotion();
     if (fadeOut) {
       scheduleAudioTimer(tab, 165, () => {
         tab.classList.remove("safari-v8-audio-exiting");
@@ -1766,45 +1723,14 @@
       );
     }
 
-    centerInactiveTabContent(geometry.tabGeometry, snapshot.active);
+    centerInactiveTabContent(geometry.tabGeometry);
     animateIconLabelReveals(revealCandidates);
     return geometry;
   }
 
   function positionUrlbar(geometry = null) {
-    if (lifecycle.disposed) return;
-    if (noScrollLayoutEnabled()) {
-      positionNoScrollAddress(geometry);
-      return;
-    }
-    const tab = selectedTab();
-    if (!tab) return;
-
-    const rect = tab.getBoundingClientRect();
-    const xGap = 0;
-    const yGap = 4;
-    setPixelProperty(urlbar, "--safari-v8-left", rect.left + xGap);
-    setPixelProperty(urlbar, "--safari-v8-top", rect.top + yGap);
-    setPixelProperty(
-      urlbar,
-      "--safari-v8-width",
-      Math.max(1, rect.width - xGap * 2)
-    );
-    setPixelProperty(
-      urlbar,
-      "--safari-v8-height",
-      Math.max(1, rect.height - yGap * 2)
-    );
-
-    if (visible) {
-      clearAddressState();
-      tab.classList.add("safari-v8-address");
-    }
-  }
-
-  function updatePlusPlacement() {
-    if (lifecycle.disposed) return null;
-    return updateNoScrollLayout();
+    if (lifecycle.disposed || !noScrollLayoutEnabled()) return;
+    positionNoScrollAddress(geometry);
   }
 
 
@@ -1916,16 +1842,6 @@
     return searchGlyph;
   }
 
-  function hideCleanGlyph() {
-    glyph.style.removeProperty("opacity");
-  }
-
-
-  function updateCleanGlyph() {
-    if (lifecycle.disposed) return;
-    glyph.style.removeProperty("opacity");
-  }
-
   function refreshAddressControls() {
     if (!visible || newTabAdapter.opening) return;
     if (closeHover) positionCloseButton();
@@ -1949,13 +1865,11 @@
     scheduler.scheduleMicrotask(() => {
       if (!visible) return;
       applyGlyph(resolveGlyph());
-      updateCleanGlyph();
     });
 
     scheduler.scheduleFrame("glyph", () => {
       if (!visible) return;
       applyGlyph(resolveGlyph());
-      updateCleanGlyph();
       refreshAddressControls();
     });
   }
@@ -1980,7 +1894,6 @@
       "--probe-height",
       Math.max(1, tabRect.height - 8)
     );
-    shelfProbe.classList.remove("continues-before", "continues-after");
     setClassState(shelfProbe, "address-mode", visible);
     setClassState(shelfProbe, "visible", true);
   }
@@ -2013,13 +1926,14 @@
     if (lifecycle.disposed) return;
     scheduler.scheduleFrame("render", () => {
       /*
-       * Firefox owns the complete native new-tab flex animation. Ignore
-       * ResizeObserver and focus rendering during it to keep the plus button stable.
+       * Firefox owns native new-tab opening and active tab-drag animations.
+       * Ignore ResizeObserver and deferred settle renders during them so
+       * layout recalculations do not fight native motion.
        */
-      if (newTabAdapter.opening) return;
+      if (newTabAdapter.opening || dragAdapter.active) return;
 
       updateAllSafariDisplayLabels();
-      const geometry = updatePlusPlacement();
+      const geometry = updateNoScrollLayout();
       positionUrlbar(geometry);
       updateGlyph();
 
@@ -2030,7 +1944,6 @@
        */
       positionShelfGeometryProbe(geometry?.snapshot);
       followShelfGeometryAnimation();
-      updateCleanGlyph();
 
       if (closeHover) {
         positionCloseButton();
@@ -2145,7 +2058,6 @@
     const contentOrigin = noScrollLayoutEnabled() && wasVisible
       ? glyph.getBoundingClientRect() : null;
     if (noScrollLayoutEnabled()) cancelContentHandoff();
-    hideCleanGlyph();
     setVisible(false);
     positionShelfGeometryProbe();
     followShelfGeometryAnimation();
@@ -2164,17 +2076,6 @@
             destination.left - destination.width / 2
         );
       }
-      return;
-    }
-
-    if (wasVisible && tab && !newTabAdapter.opening) {
-      tab.classList.remove("safari-v8-content-return");
-      void tab.getBoundingClientRect();
-      tab.classList.add("safari-v8-content-return");
-      scheduler.scheduleOneShotTimer(
-        () => tab.classList.remove("safari-v8-content-return"),
-        140
-      );
     }
   }
 
@@ -2256,18 +2157,6 @@
 
     setPixelProperty(closeButton, "--close-left", centerX - size / 2);
     setPixelProperty(closeButton, "--close-top", centerY - size / 2);
-
-    if (!visible && tabCloseTarget) {
-      /*
-       * The compact grid permanently reserves a leading control slot.
-       * Favicon and label must remain unchanged when the close control appears.
-       */
-      tabCloseTarget.classList.remove("safari-v8-close-over-icon");
-    }
-    if (noScrollLayoutEnabled() && target) {
-      // The centered favicon remains visible during ordinary leading-edge hover.
-      target.classList.remove("safari-v8-close-over-icon");
-    }
   }
 
   function showClose(tab = null) {
@@ -2292,17 +2181,6 @@
     glyphSlot.classList.toggle("safari-v8-close-mask", addressTarget);
     // Apply the source mask synchronously, before the close button paints.
     applyGlyph(resolveGlyph());
-
-    if (addressTarget) {
-
-      /*
-       * The clean glyph is painted above the compositing surface and would
-       * otherwise cover the fixed close control. Hide it synchronously when
-       * close hover begins.
-       */
-      hideCleanGlyph();
-    }
-
     closeButton.classList.add("visible");
   }
 
@@ -2314,6 +2192,8 @@
   const dragAdapter = (() => {
     const state = {
       owner: null,
+      row: null,
+      shelf: null,
       ending: false,
       deadline: 0,
       installed: false
@@ -2336,11 +2216,13 @@
     function stop() {
       scheduler.cancelFrame("drag-follow");
       if (controlState.surface === "drag") clearControlOwner();
+      const row = state.row || document.querySelector("#tabbrowser-arrowscrollbox");
       state.owner = null;
+      state.row = null;
+      state.shelf = null;
       state.ending = false;
       state.deadline = 0;
-      document.querySelector("#tabbrowser-arrowscrollbox")
-        ?.classList.remove("safari-v8-drag-shelf-clip");
+      row?.classList.remove("safari-v8-drag-shelf-clip");
       for (const control of [closeButton, reloadButton]) {
         control.classList.remove("safari-v8-drag-control-clip");
         control.style.removeProperty("--safari-v8-drag-clip-left");
@@ -2434,12 +2316,41 @@
       }
 
       stop();
+      // Cancel any post-TabSelect shelf-follow/settle loop so it cannot
+      // thrash layout mid-drag; TabMove reconciles once the drop commits.
+      shelfProbeAnimationToken += 1;
+      scheduler.cancelFrame("shelf-follow");
+      scheduler.cancelTimer("settle");
+
       state.owner = tab;
       setTabCloseTarget(tab);
       setControlOwner(tab, "drag");
 
       const row = document.querySelector("#tabbrowser-arrowscrollbox");
       row?.classList.add("safari-v8-drag-shelf-clip");
+
+      // Cache invariant drag metrics once to avoid forced style flushes inside rAF
+      // and forwarded dragover events.
+      const bg = tab.querySelector(".tab-background") || tab;
+      const isRTL = getComputedStyle(tab).direction === "rtl";
+      const shelf = row?.getBoundingClientRect() || null;
+      state.row = row;
+      state.shelf = shelf;
+      const reloadInset = reloadTrailingCenterInset(tab);
+      let lastLeft = NaN;
+      let lastRight = NaN;
+      let lastTop = NaN;
+      let lastCloseHover = false;
+      let lastReloadHover = false;
+
+      const clipControl = (control, left) => {
+        const clipStart = shelf ? clamp(shelf.left - left, 0, 18) : 18;
+        const clipEnd = shelf ? clamp(left + 18 - shelf.right, 0, 18) : 0;
+
+        setPixelProperty(control, "--safari-v8-drag-clip-left", clipStart);
+        setPixelProperty(control, "--safari-v8-drag-clip-right", clipEnd);
+        control.classList.add("safari-v8-drag-control-clip");
+      };
 
       const follow = () => {
         const owner = state.owner;
@@ -2453,60 +2364,38 @@
           return;
         }
 
-        const rect = tabPaintRect(owner);
-        const shelf = row?.getBoundingClientRect();
-        const clipControl = (control, left) => {
-          const clipStart = shelf
-            ? Math.min(18, Math.max(0, shelf.left - left))
-            : 18;
-          const clipEnd = shelf
-            ? Math.min(18, Math.max(0, left + 18 - shelf.right))
-            : 0;
+        if (closeHover || reloadHover) {
+          const rect = bg.getBoundingClientRect();
+          const moved = rect.left !== lastLeft ||
+            rect.right !== lastRight ||
+            rect.top !== lastTop;
+          if (moved || closeHover !== lastCloseHover ||
+              reloadHover !== lastReloadHover) {
+            lastLeft = rect.left;
+            lastRight = rect.right;
+            lastTop = rect.top;
+            lastCloseHover = closeHover;
+            lastReloadHover = reloadHover;
 
-          for (const [name, value] of [
-            ["--safari-v8-drag-clip-left", clipStart],
-            ["--safari-v8-drag-clip-right", clipEnd]
-          ]) {
-            const next = `${value.toFixed(3)}px`;
-            if (control.style.getPropertyValue(name) !== next) {
-              control.style.setProperty(name, next);
+            const controlTop = rect.top + rect.height / 2 - 9;
+            if (closeHover) {
+              const closeLeft = rect.left + 9;
+              clipControl(closeButton, closeLeft);
+              setPixelProperty(closeButton, "--close-left", closeLeft);
+              setPixelProperty(closeButton, "--close-top", controlTop);
             }
-          }
-          control.classList.add("safari-v8-drag-control-clip");
-        };
-
-        clipControl(closeButton, rect.left + 9);
-        const reloadInset = reloadTrailingCenterInset(owner);
-        const reloadLeft = getComputedStyle(owner).direction === "rtl"
-          ? rect.left + reloadInset - 9
-          : rect.right - reloadInset - 9;
-        clipControl(reloadButton, reloadLeft);
-
-        const setCoordinate = (element, name, value) => {
-          const next = `${value}px`;
-          if (element.style.getPropertyValue(name) !== next) {
-            element.style.setProperty(name, next);
-          }
-        };
-
-        if (closeHover) {
-          setCoordinate(closeButton, "--close-left", rect.left + 9);
-          setCoordinate(
-            closeButton,
-            "--close-top",
-            rect.top + rect.height / 2 - 9
-          );
-        }
-        if (reloadHover) {
-          if (owner === selectedTab()) {
-            setCoordinate(reloadButton, "--reload-left", reloadLeft);
-            setCoordinate(
-              reloadButton,
-              "--reload-top",
-              rect.top + rect.height / 2 - 9
-            );
-          } else {
-            hideReload();
+            if (reloadHover) {
+              if (owner === selectedTab()) {
+                const reloadLeft = isRTL
+                  ? rect.left + reloadInset - 9
+                  : rect.right - reloadInset - 9;
+                clipControl(reloadButton, reloadLeft);
+                setPixelProperty(reloadButton, "--reload-left", reloadLeft);
+                setPixelProperty(reloadButton, "--reload-top", controlTop);
+              } else {
+                hideReload();
+              }
+            }
           }
         }
 
@@ -2547,7 +2436,7 @@
       }
 
       const data = owner._dragData;
-      const row = document.querySelector("#tabbrowser-arrowscrollbox");
+      const row = state.row || document.querySelector("#tabbrowser-arrowscrollbox");
       if (!data ||
           data.fromTabList ||
           !row ||
@@ -2555,7 +2444,9 @@
         return;
       }
 
-      const rect = row.getBoundingClientRect();
+      const rect = state.shelf ||
+        window.windowUtils?.getBoundsWithoutFlushing(row) ||
+        row.getBoundingClientRect();
       const tolerance = rect.height / 2;
       if (rect.width <= 0 ||
           rect.height <= 0 ||
@@ -2564,6 +2455,16 @@
           event.clientY < rect.top - tolerance ||
           event.clientY > rect.bottom + rect.height * 3) {
         return;
+      }
+
+      // Intercept dragenter before it reaches the remote <browser> below the
+      // shelf so Gecko does not spin up a cross-process drag session while the
+      // tab is still being reordered in the shelf corridor.
+      if (event.type === "dragenter") {
+        event.dataTransfer.dropEffect = "move";
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (owner.hasAttribute("dragtarget")) return;
       }
 
       const projected = new Proxy(event, {
@@ -2578,12 +2479,14 @@
         }
       });
 
-      if (event.type === "dragover") {
+      if (event.type === "dragover" || event.type === "dragenter") {
         event.dataTransfer.dropEffect = "move";
         native.handle_dragover(projected);
+        event.stopImmediatePropagation();
       } else if (event.type === "drop") {
         event.preventDefault();
         native.handle_drop(projected);
+        event.stopImmediatePropagation();
       }
     }
 
@@ -2610,6 +2513,7 @@
 
       ownEvent(tabs, "dragstart", start, true);
       if (capabilities.shelfForwarding) {
+        ownEvent(window, "dragenter", forward, true);
         ownEvent(window, "dragover", forward, true);
         ownEvent(window, "drop", forward, true);
       }
@@ -2620,6 +2524,9 @@
     return {
       install,
       stop,
+      get active() {
+        return Boolean(state.owner && !state.ending);
+      },
       get owner() {
         return state.owner;
       }
@@ -2628,14 +2535,6 @@
 
   function controlTargetTab() {
     return validTabOwner(controlState.owner) ? controlState.owner : null;
-  }
-
-  /*
-   * Reload is the trailing paint-time overlay counterpart to close. Its direct
-   * rect sample follows native transforms and never publishes shelf geometry.
-   */
-  function reloadTargetRect() {
-    return controlTargetRect();
   }
 
   function canReloadSelectedTab() {
@@ -2653,7 +2552,7 @@
       hideReload();
       return;
     }
-    const rect = reloadTargetRect();
+    const rect = controlTargetRect();
     if (!rect) {
       hideReload();
       return;
@@ -2763,7 +2662,6 @@
         return;
       }
       if (hoveredTab !== tabCloseTarget) {
-        tabCloseTarget?.classList.remove("safari-v8-close-over-icon");
         setTabCloseTarget(hoveredTab);
       }
       if (showingHint) {
@@ -2794,9 +2692,6 @@
        */
       if (validTab) {
         if (hoveredTab !== tabCloseTarget) {
-          tabCloseTarget?.classList.remove(
-            "safari-v8-close-over-icon"
-          );
           setTabCloseTarget(hoveredTab);
         }
 
@@ -2839,14 +2734,12 @@
 
       hideClose();
       hideReload();
-      tabCloseTarget?.classList.remove("safari-v8-close-over-icon");
       setTabCloseTarget(null);
       clearControlOwner();
       return;
     }
 
     if (validTab && hoveredTab !== tabCloseTarget) {
-      tabCloseTarget?.classList.remove("safari-v8-close-over-icon");
       setTabCloseTarget(hoveredTab);
     }
 
@@ -2863,7 +2756,6 @@
     clearAudioHintExit();
     hideClose();
     hideReload();
-    tabCloseTarget?.classList.remove("safari-v8-close-over-icon");
     setTabCloseTarget(null);
     clearControlOwner();
   }
@@ -3033,9 +2925,7 @@
         }
       }
       // Retire the old overlay before another tab can paint beneath it.
-      if (!newTabAdapter.opening && !reconcileAddressWithSelection()) {
-        hideCleanGlyph();
-      }
+      if (!newTabAdapter.opening) reconcileAddressWithSelection();
       updateNoScrollLayout();
       positionUrlbar();
       positionShelfGeometryProbe();
@@ -3134,7 +3024,7 @@
     } else if (visible) {
       focusAddress(openedTab);
     }
-    updatePlusPlacement(true);
+    updateNoScrollLayout();
     positionUrlbar();
     urlbar.classList.add("safari-v8-newtab-enter");
     void urlbar.getBoundingClientRect();
@@ -3172,9 +3062,7 @@
         );
         const progress = animation?.effect?.getComputedTiming().progress;
         const fadedIn = openedTab.hasAttribute("fadein");
-        const reduced = window.matchMedia(
-          "(prefers-reduced-motion: reduce)"
-        ).matches;
+        const reduced = prefersReducedMotion();
         const opening = newTabAdapter.geometry;
         if (opening) {
           opening.progress = reduced ? 1 :
@@ -3296,11 +3184,10 @@
      * zero extension; the recovered expansion and plus-button geometry are
      * committed only when the row is stable.
      */
-    hideCleanGlyph();
     urlbar.classList.remove("safari-v8-newtab-enter");
     // Reserve and anchor the plus before native opening starts painting so its
     // position is applied once.
-    updatePlusPlacement();
+    updateNoScrollLayout();
     updateSafariDisplayLabel(openedTab);
     setVisible(true, openedTab, "opening", token);
 
@@ -3340,7 +3227,6 @@
     hideClose();
     hideReload();
     if (event.target === addressOwner) {
-      hideCleanGlyph();
       setVisible(false);
     }
     syncAddressAudioReservation();
@@ -3521,13 +3407,9 @@
     for (const owner of [...audioBoundOwners]) bindAudioOwner(owner, false);
     setAudioHoverTab(null);
     clearAudioHintExit();
-    hideCleanGlyph();
     retireAddressPresentation();
     clearControlOwner();
     clearAddressState();
-    tabs.querySelectorAll(".safari-v8-compact-tab").forEach(tab => {
-      tab.classList.remove("safari-v8-compact-tab");
-    });
     document.documentElement.classList.remove("safari-v8-address-active");
     urlbar.classList.remove(
       "safari-v8-moving", "safari-v8-visible",
