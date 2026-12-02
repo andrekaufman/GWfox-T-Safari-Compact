@@ -1577,27 +1577,42 @@
     ));
   }
 
+  const TRAILING_CAPSULE_SELECTOR =
+    "#nav-bar-customization-target #urlbar-container ~ .toolbarbutton-1:not(#fxa-toolbar-menu-button), " +
+    "#nav-bar-customization-target #urlbar-container ~ .toolbaritem-combined-buttons .toolbarbutton-1, " +
+    "#nav-bar-overflow-button";
+  const WIDTH_TRANSITION_PROPERTIES = new Set([
+    "width", "min-width", "max-width"
+  ]);
+
+  function isWidthAnimating(element) {
+    return !!element?.getAnimations().some(animation =>
+      WIDTH_TRANSITION_PROPERTIES.has(animation.transitionProperty) &&
+      (animation.playState === "running" || animation.playState === "pending")
+    );
+  }
+
   function updateNoScrollLayout() {
     if (lifecycle.disposed) return null;
 
-    const back = document.querySelector("#back-button");
-    const forward = document.querySelector("#forward-button");
-    const navigationState = [back, forward].map(button =>
-      button ? `${button.hasAttribute("disabled")}:${button.hidden}` : "absent"
-    ).join("|");
+    const back = shelfPaintHost.querySelector("#back-button");
+    const forward = shelfPaintHost.querySelector("#forward-button");
+    const trailingButtons = [
+      ...shelfPaintHost.querySelectorAll(TRAILING_CAPSULE_SELECTOR)
+    ];
+    const navigationState = [
+      back ? `back:${back.hasAttribute("disabled")}:${back.hidden}` : "back:absent",
+      forward ? `fwd:${forward.hasAttribute("disabled")}:${forward.hidden}` : "fwd:absent",
+      ...trailingButtons.map(button => `${button.id || button.className}:${button.hidden}`)
+    ].join("|");
     const navigationStateChanged = previousNavigationState !== null &&
       previousNavigationState !== navigationState;
     previousNavigationState = navigationState;
     const navigationWidthMoving = !newTabAdapter.opening &&
       ![...gBrowser.tabs].some(tab => tab.closing ||
         tab.classList.contains("safari-v8-retiring")) &&
-      (navigationStateChanged || !!back?.getAnimations().some(animation =>
-        ["width", "min-width", "max-width"].includes(
-          animation.transitionProperty
-        ) &&
-        (animation.playState === "running" ||
-          animation.playState === "pending")
-      ));
+      (navigationStateChanged ||
+        [back, ...trailingButtons].some(isWidthAnimating));
 
     const arrow = document.querySelector("#tabbrowser-arrowscrollbox");
     /*

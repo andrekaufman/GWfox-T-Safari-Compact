@@ -2298,6 +2298,119 @@
   }
 }
 
+/* ===== SAFARI TRAILING CAPSULE RESERVATION ANIMATION ===== */
+/*
+ * Keep hidden trailing buttons (e.g. #downloads-button, #nav-bar-overflow-button)
+ * in layout at 0px width so they animate in and out on the same 190ms curve as
+ * the leading back/forward buttons instead of snapping display:none <-> flex.
+ * Skip GWfox-T's 610-866px narrow-window breakpoint where extra buttons stay
+ * display:none, or anchor-name overrides below would hide the --navbar anchor.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  @media (max-width: 609.99px), (min-width: 866.01px) {
+    #nav-bar :is(
+      #nav-bar-customization-target #urlbar-container ~ .toolbarbutton-1:not(
+        #fxa-toolbar-menu-button,
+        #firefox-view-button,
+        #picture-in-picture-button,
+        #mini-window-button,
+        .private-browsing-indicator-button
+      ),
+      #nav-bar-customization-target #urlbar-container ~ .toolbaritem-combined-buttons .toolbarbutton-1,
+      #nav-bar-overflow-button
+    ) {
+      :root.safari-v8-no-scroll:not([customizing], .safari-v8-initial-layout) & {
+        --safari-v8-trailing-ease: 190ms cubic-bezier(.2, .8, .2, 1);
+        transition:
+          min-width var(--safari-v8-trailing-ease),
+          max-width var(--safari-v8-trailing-ease),
+          width var(--safari-v8-trailing-ease),
+          margin-inline-start var(--safari-v8-trailing-ease),
+          margin-inline-end var(--safari-v8-trailing-ease),
+          padding-inline-end var(--safari-v8-trailing-ease),
+          clip-path var(--safari-v8-trailing-ease),
+          opacity 0s var(--safari-v8-trailing-opacity-delay, 0s) !important;
+
+        > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) {
+          scale: 1 !important;
+          opacity: 1 !important;
+          transition:
+            opacity var(--safari-v8-trailing-icon-fade, 120ms) ease-out,
+            scale var(--safari-v8-trailing-ease) !important;
+        }
+
+        @starting-style {
+          &:not([hidden]) {
+            width: 0 !important;
+            min-width: 0 !important;
+            max-width: 0 !important;
+            margin-inline: 0 !important;
+            padding-inline: 0 !important;
+            clip-path: inset(-20px 0px -20px 0px) !important;
+
+            > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) {
+              opacity: 0 !important;
+              scale: .72 !important;
+            }
+          }
+        }
+      }
+
+      :root.safari-v8-no-scroll:not([customizing]) &[hidden] {
+        /* Delay opacity to 190ms so the capsule glass surface stays unbroken
+         * while shrinking to 0px, then hides at rest to prevent subpixel shadow leak. */
+        --safari-v8-trailing-opacity-delay: 190ms;
+        --safari-v8-trailing-icon-fade: 90ms;
+        display: flex !important;
+        width: 0 !important;
+        min-width: 0 !important;
+        max-width: 0 !important;
+        margin-inline: 0 !important;
+        padding-inline: 0 !important;
+        opacity: 0 !important;
+        clip-path: inset(-20px 0px -20px 0px) !important;
+        overflow: clip !important;
+        pointer-events: none !important;
+
+        > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) {
+          opacity: 0 !important;
+          scale: .72 !important;
+        }
+      }
+    }
+
+    #nav-bar #nav-bar-customization-target #urlbar-container ~ .toolbarbutton-1:not(
+      #fxa-toolbar-menu-button,
+      #firefox-view-button,
+      #picture-in-picture-button,
+      #mini-window-button,
+      .private-browsing-indicator-button
+    ) {
+      /* Without a preceding visible sibling or toolbarspring, this button is the
+       * --navbar anchor itself; a -1.5px start margin + 1.5px left clip would open
+       * a 1.5px seam against #new-tab-button. End padding keeps the icon centered. */
+      :root.safari-v8-no-scroll:not([customizing]) &:not(
+        [hidden],
+        #urlbar-container ~ :not([hidden], #fxa-toolbar-menu-button) ~ *
+      ) {
+        width: 37.5px !important;
+        min-width: 37.5px !important;
+        max-width: 37.5px !important;
+        margin-inline-start: 0 !important;
+        margin-inline-end: -1.5px !important;
+        padding-inline-end: 1.5px !important;
+        clip-path: inset(-20px 1.5px -20px 0) !important;
+      }
+
+      /* Retain --navbar on the first collapsible button while it collapses so
+       * #TabsToolbar does not jump over it on frame 0 when [hidden] is set. */
+      :root.safari-v8-no-scroll:not([customizing]) & ~ * {
+        anchor-name: none !important;
+      }
+    }
+  }
+}
+
 /* ===== SAFARI DRAG SHELF PAINT BOUNDARY ===== */
 /* Clip native dragged paint to the stationary rounded shelf, not the panel.
  * Root-level fixed controls need their own matching horizontal clip.
