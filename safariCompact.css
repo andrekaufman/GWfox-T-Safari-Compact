@@ -6,9 +6,10 @@
  */
 
 /* Firefox 162 resolves --toolbox-background-color to ActiveCaption (gray) on
- * macOS when no theme is active. If gwt.atbc is enabled while ATBC is disabled
- * or has not yet applied a theme, fall back to GWfox-T's white/dark chrome surface. */
-:root.safari-v8-no-scroll:not([lwtheme], [theme-in-app]) {
+ * macOS when no lightweight theme is active. If gwt.atbc is enabled while ATBC
+ * is disabled or has not yet applied a theme, fall back to GWfox-T's white/dark
+ * chrome surface. Do not exclude [theme-in-app]: Firefox sets it on default-theme too. */
+:root.safari-v8-no-scroll:not([lwtheme]) {
   --toolbar-background-color: light-dark(#fff, #1e1f1f) !important;
   --toolbox-background-color: light-dark(#fff, #1e1f1f) !important;
   --toolbox-background-color-inactive: light-dark(#fff, #1e1f1f) !important;
