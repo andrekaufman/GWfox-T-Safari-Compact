@@ -5,6 +5,15 @@
  * JS/safariCompact.uc.js
  */
 
+/* Firefox 162 resolves --toolbox-background-color to ActiveCaption (gray) on
+ * macOS when no theme is active. If gwt.atbc is enabled while ATBC is disabled
+ * or has not yet applied a theme, fall back to GWfox-T's white/dark chrome surface. */
+:root.safari-v8-no-scroll:not([lwtheme], [theme-in-app]) {
+  --toolbar-background-color: light-dark(#fff, #1e1f1f) !important;
+  --toolbox-background-color: light-dark(#fff, #1e1f1f) !important;
+  --toolbox-background-color-inactive: light-dark(#fff, #1e1f1f) !important;
+}
+
 /* Keep GWfox-T's original address-bar anchor permanently compact. */
 #urlbar-container,
 #urlbar-container:has(
