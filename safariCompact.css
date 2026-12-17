@@ -2751,6 +2751,16 @@
     }
   }
 
+  /* Firefox shows a native play button on background tabs with blocked autoplay
+   * (outranking [muted] in tabs.css). Hide it on all horizontal tabs to match
+   * Safari and keep the leading close slot clear. */
+  :root.safari-v8-no-scroll & :is(
+    .tab-audio-button[activemedia-blocked],
+    .tab-icon-overlay[activemedia-blocked]:not([crashed])
+  ) {
+    display: none !important;
+  }
+
   :root.safari-v8-no-scroll & .tabbrowser-tab.safari-v8-audio-tab:not([pinned], [activemedia-blocked]) {
     .tab-icon-overlay {
       display: none !important;
